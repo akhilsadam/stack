@@ -194,8 +194,112 @@ _output/{app_name}/{YYYY-MM-DD_HH-MM-SS}_{git_short_hash}/
     ├── stdout.txt
     ├── stderr.txt
     ├── y_hat_0.png        # plots, original filenames
-    └── tokenizer_final.pt
+    ├── tokenizer_final.pt # the whole model
+    ├── weights.pt         # the collected weight matrices (two tensors)
+    ├── weights_matmul.png # the stack as a chain of matrix multiplications
+    ├── weights_flow.png   # the stack as a left-to-right pipeline
+    └── weights_projection.png # the whole stack as one table
 ```
+
+`weights.pt` holds the learned structure on its own, as **two tensors**:
+
+| tensor    | shape                                    | what it is                                    |
+|-----------|------------------------------------------|-----------------------------------------------|
+| `ops`     | `(n_ops, n_terms, chan, chan)`           | every op's mux matrix, stacked on a new axis  |
+| `readout` | `(chan, chan, 1)`                        | the read-out's own matrix                     |
+
+The ops all share the mux's shape, so they stack without any padding.  The
+read-out is kept apart because it is not one of the layers: it flattens the
+whole stack into a single output, and its *terms* are the stack's channels
+rather than the vocabulary's terms.  A spatial mux's matrix carries its
+spatial axes too, so `ops` becomes
+`(n_ops, n_terms, chan, chan, *spatial)`.
+
+Load it with:
+
+```python
+w = torch.load("artifacts/weights.pt")
+w["ops"]      # (n_ops, n_terms, chan, chan)
+w["readout"]  # (chan, chan, 1)
+```
+
+The three pictures draw the same data three ways.
+
+**`weights_matmul.png`** — the stack as a chain of matrix multiplications.
+The stack runs **right to left**, so op0 is the rightmost block and the last
+op the leftmost.  Each block is flattened to look like a product:
+
+```
+ term names │ term values │  Σ  │ weights
+ (rotated)  │ (one column │ sum │ (one chan_in x chan_out
+             │  per chan)  │     │  matrix per term)
+```
+
+The term names are turned on their side in a narrow gutter, so the block
+itself stays a picture.  Between the value layer and the weight layer is a
+vertical strip with the summation arrow: that is where the terms are added
+up.  Each term contributes one little `chan_in x chan_out` matrix of
+weights, with every cell carrying its value.  The **constant `1`** is the
+last row of every block, below the vocabulary terms — it is the affine's
+offset (its value, written out) weighted by the affine's scale (its weight
+cells), and it joins the sum like any other term.
+
+**`weights_flow.png`** — the stack as a **left-to-right pipeline**, in
+execution order: op0 first, the read-out last.  Each op is a slab drawn in
+depth: the terms stack up behind the channel plane, faded the further back
+they sit, so the figure reads as a pipeline rather than a table.  The same
+constant `1` rides at the bottom of every slab.
+
+Both share one colour bar (centred on zero) so the cells are comparable
+across the whole figure, and both average out a spatial mux's extra axes.
+
+**`weights_projection.png`** — the whole stack as **one table**: the
+vocabulary's terms run down the page, the stack's layers run across it, and
+each cell is that pair's channel matrix drawn as a matrix (inputs across,
+outputs down).  For the `qg_apriori_wide` shape that is 5 rows × 7 columns,
+35 cells of 2×2.
+
+The constant `1` is a row of its own at the bottom, and — like the five
+operators — it is **named in the left-hand gutter**, in the same box and at
+the same size, so it reads as one more term of the sum rather than as a
+footnote.  Because the constant has no input channel, its row is a row of
+values rather than a matrix: each cell holds the **affine's scale** for that
+layer (one number per out-channel), and the **affine's shift** is written out
+underneath, one number per channel, because every channel shifts by its own
+amount.
+
+The constant's weight and value are per **layer**, not per term — each op
+carries its own affine — so the constant row runs across the layers exactly
+like the term rows do.
+
+The figures are written **without** `bbox_inches="tight"`: each one lays
+itself out, so two runs come out with identical spacing.  The colour bar
+has its own strip at the right rather than being squeezed out of the table.
+
+A spatial mux's weight varies from place to place, and a cell can only hold
+one number for it, so a spatial cell is the **mean over the spatial field** —
+and the figure says so underneath, because a mean is not the weight at any
+one place.
+
+
+### Config keys that pick the model's shape
+
+```yaml
+chan: 2            # the hidden width -- the stack carries this many channels
+readout: ternary   # the read-out's mux type (also: spatial)
+param: v4          # the op's parameter set, which carries the mux: v3 ternary
+                   # (default) or v4 ternary over space
+```
+
+`param: v4` is what makes the op's weights a *field* -- one value per
+(term, channel, pixel) instead of one per (term, channel) -- so the matrix
+becomes `(n_terms, chan, chan, *spatial)`.
+
+Every mux keeps exactly **one** weight matrix, named `weights`.  The mux
+types that used to carry a separate logit matrix (`SoftmaxMux`, `SigmoidMux`,
+`TernaryMuxV3`) are parked in `space/param/mux_old.py` and are not selected
+from the config; if a probability is wanted again it is derived from
+`self.weights`.
 
 ## Implementation Summary
 

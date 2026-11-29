@@ -25,14 +25,19 @@ class MuxAffine(Stage):
     the value the op has mixed.  In the report it scales the weights the
     mux reported and carries the shift, so that the reported weights
     reconstruct the op's value exactly.
+
+    The scale and shift are **per channel**: the value the affine gets is
+    ``(B, C, *spatial)``, so a per-channel coefficient is what lets one op
+    treat its channels differently.
     """
 
-    def __init__(self, scale=1.0, shift=0.0, rate=0.1):
+    def __init__(self, scale=1.0, shift=0.0, rate=0.1, chan=1):
         super().__init__()
 
         self.rate = rate
-        self.raw_scale = nn.Parameter(torch.tensor(scale) / self.rate)
-        self.raw_shift = nn.Parameter(torch.tensor(shift) / self.rate)
+        self.chan = chan
+        self.raw_scale = nn.Parameter(torch.full((chan,), float(scale)) / self.rate)
+        self.raw_shift = nn.Parameter(torch.full((chan,), float(shift)) / self.rate)
 
     @property
     def affine_scale(self):
@@ -43,13 +48,15 @@ class MuxAffine(Stage):
         return self.raw_shift * self.rate
 
     def forward(self, _in, *args):
-        return self.affine_scale * _in + self.affine_shift
+        # _in: (B, C, *spatial); the scale is (C,), broadcast over the rest
+        return self.affine_scale.reshape(self.chan, *([1] * (_in.dim() - 2))) * _in + \
+            self.affine_shift.reshape(self.chan, *([1] * (_in.dim() - 2)))
 
     def report(self, **kwargs):
         return AffineReport(
             label=__class__.__name__,
-            scale=float(self.affine_scale),
-            offset=float(self.affine_shift),
+            scale=self.affine_scale.detach(),
+            offset=self.affine_shift.detach(),
         )
 
 class MuxAffineLN(Stage):

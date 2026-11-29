@@ -13,7 +13,7 @@ class SigmoidGate(nn.Module):
     def __init__(self):
         init = torch.tensor(self.gate_init)
         init = (init + 0.1 * torch.rand_like(init)) / self.L
-        self.gate_logit = nn.Parameter(torch.logit(init))
+        self.gate_logit = nn.Parameter(torch.logit(init).expand(self.chan).clone())
 
     def gate(self, temp):
         a = torch.sigmoid(self.gate_logit / temp)
@@ -28,7 +28,7 @@ class SigmoidGate(nn.Module):
 
     def gate_report(self, gate_temp=1.0):
         a = torch.sigmoid(self.gate_logit / gate_temp)
-        return GateReport(values=a.reshape(1), label=__class__.__name__)
+        return GateReport(values=a.reshape(1, -1), label=__class__.__name__)
 
 # v0.1 # wip, A & B during training
 class SoftmaxGate(nn.Module):
@@ -57,7 +57,7 @@ class SigmoidGateClamp(nn.Module):
     def __init__(self):
         init = torch.tensor(self.gate_init)
         init = (init + 0.1 * torch.rand_like(init)) / self.L
-        self.gate_logit = nn.Parameter(torch.logit(init))
+        self.gate_logit = nn.Parameter(torch.logit(init).expand(self.chan).clone())
 
         self.tol=0.01
 
@@ -69,7 +69,7 @@ class SigmoidGateClamp(nn.Module):
             a = q + (rq-q).detach() # STE at ends
         else:
             a = q
-        
+
         # a = 0.5 + 0 * a
         return a, -(a * torch.log(a + eps) + (1-a) * torch.log(1-a + eps))
 
@@ -81,7 +81,7 @@ class SigmoidGateClamp(nn.Module):
 
     def gate_report(self, gate_temp=1.0):
         a = torch.sigmoid(self.gate_logit / gate_temp)
-        return GateReport(values=a.reshape(1), label=__class__.__name__)
+        return GateReport(values=a.reshape(1, -1), label=__class__.__name__)
 
 
 class SimpleGateClamp(nn.Module):
@@ -91,7 +91,7 @@ class SimpleGateClamp(nn.Module):
         # init = (init + 0.1 * torch.rand_like(init)) / 4
         init = 0.99 + 0.0 * init
 
-        self.gate_logit = nn.Parameter(init)
+        self.gate_logit = nn.Parameter(init.expand(self.chan).clone())
 
         self.tol=0.01
 
@@ -121,4 +121,4 @@ class SimpleGateClamp(nn.Module):
         # the value that is actually used, otherwise the rendered program
         # disagrees with the model's behaviour
         a = torch.clamp(F.relu(self.gate_logit), 0, 1)
-        return GateReport(values=a.reshape(1), label=__class__.__name__)
+        return GateReport(values=a.reshape(1, -1), label=__class__.__name__)

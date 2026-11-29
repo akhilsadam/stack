@@ -11,12 +11,13 @@ _PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PKG not in sys.path:
     sys.path.insert(0, _PKG)
 
-from space.tokenizer import Stack, Operator
+from space.tokenizer import Stack, Operator, operator_bases
 from utils.fabric_utils import create_fabric, FabricDeviceManager
 from utils.run_manager import RunManager
 
 # App to run
-app = "qg_apriori_deep"
+app = "qg_apriori_wide"
+# app = "qg_apriori_deep"
 
 
 import importlib.util
@@ -42,6 +43,7 @@ def main():
 
     fabric = create_fabric(accelerator=accelerator, precision=precision, devices=devices)
     fabric.launch()
+    fabric.seed_everything(86)
     manager = FabricDeviceManager(fabric)
 
     device = fabric.device
@@ -60,7 +62,10 @@ def main():
 
     # ── build components ───────────────────────────────────────────
     print("Building vocabulary and QG evaluator …")
-    vocab = build_vocab(_Operator=Operator, **cfg)
+    # the op's parameter set carries the mux, so the config picks the kind
+    # of weights the op learns: a plain matrix, or a spatial one.
+    bases = operator_bases(cfg.get("param", "v3"))
+    vocab = build_vocab(_Operator=Operator(bases), **cfg)
 
     tokenizer = Stack(
         init_str = cfg.get('init'),
@@ -83,6 +88,23 @@ def main():
 
     # Save final checkpoint
     run_manager.save_artifact("tokenizer_final", tokenizer)
+
+    # Save the weight matrices themselves: the ops stacked into one tensor
+    # and the read-out's own, in one file.  They are the model's learned
+    # structure, so they get their own checkpoint next to the full state
+    # dict.
+    run_manager.save_artifact("weights", tokenizer.weight_stack())
+
+    # ... and the same weights as pictures.  Three versions, because they
+    # answer different questions: the matmul one shows each op as a matrix
+    # multiplication (the stack runs right to left), the flow one shows the
+    # stack as a left-to-right pipeline, and the projection one shows the
+    # whole stack as a single table -- the terms down the page, the layers
+    # across it.
+    run_manager.save_artifact("weights_matmul", tokenizer.plot_weights(version="matmul"))
+    run_manager.save_artifact("weights_flow", tokenizer.plot_weights(version="flow"))
+    run_manager.save_artifact("weights_projection", tokenizer.plot_weights(version="projection"))
+
     run_manager.finalize()
 
     print(f"\nRun complete. Output saved to: {run_manager.run_dir}")

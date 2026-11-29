@@ -21,24 +21,9 @@ from .gate import *
 #             SimpleGateClamp.__init__(self)
 #             self.affine = MyAffine()
 
-# v0, has muxing competition during training
-class OpParamV0(SoftmaxMux, Identity, SigmoidGate):
-    def __init__(self):
-        SoftmaxMux.__init__(self) # muxing parameters
-        Identity.__init__(self) # blank
-        SigmoidGate.__init__(self) # gate parameters
-
-class OpParamV1(SigmoidMux, Identity, SigmoidGate):
-    def __init__(self):
-        SigmoidMux.__init__(self) # muxing parameters
-        Identity.__init__(self) # blank
-        SigmoidGate.__init__(self) # gate parameters
-
-class OpParamV2(TernaryMuxV3, Identity, SigmoidGate):
-    def __init__(self):
-        TernaryMuxV3.__init__(self) # muxing parameters
-        Identity.__init__(self) # blank
-        SigmoidGate.__init__(self) # gate parameters
+# v0, v1 and v2 carried more than one weight matrix; they are parked in
+# ``space/param/mux_old.py`` and not selected from the config any more.
+# If a probability is wanted again it is derived from ``self.weights``.
 
 
 # class OpParamV3(TernaryMuxV4, Identity, SigmoidGate):

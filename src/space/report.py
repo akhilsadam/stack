@@ -29,6 +29,10 @@ axis and whose REMAINING axes are spatial:
     (K,)        one value per channel, uniform over space   (today's muxes)
     (K, H, W)   one value per channel per cell              (a 2D mux)
 
+A mux that mixes channels carries a matrix instead: ``(K, chan_out,
+chan_in, *spatial)`` -- outputs first, inputs second, the way a linear
+layer's weight reads.
+
 Nothing in the rendering or plotting code needs to know which case it is
 looking at: text rendering collapses a spatial field to mean +- std, the
 plotting helpers hand the field to matplotlib unchanged.  A 2D mux therefore
@@ -92,11 +96,17 @@ class Combined:
 
     @property
     def is_spatial(self) -> bool:
-        return self.weights.dim() > 1
+        """A spatial mux's weight carries the spatial axes after the channels.
+
+        The weight is ``(K, chan_out, chan_in, *spatial)``, so it is spatial
+        when it has more than three axes.
+        """
+        return self.weights.dim() > 3
 
     @property
     def spatial_shape(self) -> Tuple[int, ...]:
-        return tuple(self.weights.shape[1:])
+        """The spatial axes of the weight (empty for a non-spatial mux)."""
+        return tuple(self.weights.shape[3:])
 
     @property
     def size(self) -> int:
@@ -124,7 +134,8 @@ class MuxReport(StageReport):
                   dropped by a 1D mux; a 2D mux keeps them and marks the dead
                   cells in `mask`.
     weights       (K, *spatial) the mux's own weights.  For a signed weight
-                  mux this is the parameter; for a probabilistic mux it is
+                  mux this is the parameter -- ``(K, chan_out, chan_in,
+                  *spatial)``, outputs first.  For a probabilistic mux it is
                   the (normalized) mixing coefficient.  Later stages scale it.
     probs         (K, *spatial) probability of each channel, or None
     hard_weights  (K, *spatial) the coefficient the hard (eval) forward mixes
@@ -150,20 +161,33 @@ class MuxReport(StageReport):
 
 @dataclass(eq=False)
 class AffineReport(StageReport):
-    """``out = scale * mixed + offset``, applied on top of what came before."""
+    """``out = scale * mixed + offset``, applied on top of what came before.
+
+    ``scale`` and ``offset`` are per channel: a tensor of shape ``(C,)`` (or
+    ``(C, *spatial)`` for a spatial affine), or a plain float.
+    """
 
     scale: Union[float, torch.Tensor] = 1.0
     offset: Optional[Union[float, torch.Tensor]] = None
     label: str = ""
 
     def apply(self, state: Combined) -> Combined:
-        scale = self.scale[state.ids] if torch.is_tensor(self.scale) and self.scale.dim() > 0 else self.scale
+        # the weights are (K, C_out, C_in, *spatial): the scale is a
+        # per-output-channel coefficient, so it broadcasts over the term
+        # and in-channel axes
+        scale = self.scale
+        if torch.is_tensor(scale) and scale.dim() > 0:
+            scale = scale.reshape(*([1] * 1), scale.shape[0], *([1] * (state.weights.dim() - 2)))
         hard = state.hard_weights
 
         offset = state.offset
         if self.offset is not None:
-            off = self.offset[state.ids] if torch.is_tensor(self.offset) and self.offset.dim() > 0 else self.offset
-            off = (state.weights * off).sum(dim=0) if torch.is_tensor(off) and off.dim() > 0 else off
+            off = self.offset
+            if torch.is_tensor(off) and off.dim() > 0:
+                off = off.reshape(*([1] * 1), off.shape[0], *([1] * (state.weights.dim() - 2)))
+                # the offset is added to the *value*, so it is the weighted
+                # sum of the weights over the term and in-channel axes
+                off = (state.weights * off).sum(dim=0).sum(dim=0)
             offset = off if offset is None else offset + off
 
         return replace(
@@ -183,10 +207,11 @@ class GateReport(StageReport):
     ``1 - skip``.  There is no separate "keep": it is always 1 - skip.  The
     skip itself is the coefficient of the previous value on the stack.
 
-    values       (G, *spatial) the coefficients as the gate reports them: one
-                 entry (the op's own value, so skip = 1 - values[0]) or, for a
-                 softmax gate, two (own value, skip).
-    hard_values  (G, *spatial) the same for the hard (eval) forward, or None
+    values       (G, *rest) the coefficients as the gate reports them: one
+                 entry (the op's own value, so skip = 1 - values[0]) or, for
+                 a softmax gate, two (own value, skip).  The rest is the
+                 channel axis (and the spatial axes for a spatial gate).
+    hard_values  (G, *rest) the same for the hard (eval) forward, or None
                  when it is the same as `values`.
     """
 
@@ -202,7 +227,7 @@ class GateReport(StageReport):
 
     @property
     def is_spatial(self) -> bool:
-        return self.values.dim() > 1
+        return self.values.dim() > 2
 
     @property
     def skip(self) -> torch.Tensor:
@@ -220,6 +245,11 @@ class GateReport(StageReport):
         keep_hard = 1.0 - self.skip_hard
         hard = state.hard_weights
         offset = state.offset
+        # the gate's coefficients are per output channel; the weights are
+        # (K, C_out, C_in, *spatial), so the channel axis of the keep is
+        # broadcast onto the output-channel axis
+        keep = keep.reshape(*([1] * 1), keep.shape[0], *([1] * (state.weights.dim() - 2)))
+        keep_hard = keep_hard.reshape(*([1] * 1), keep_hard.shape[0], *([1] * (state.weights.dim() - 2)))
         return replace(
             state,
             weights=state.weights * keep,
@@ -304,11 +334,13 @@ def select_channels(
 ) -> Tuple[List[int], torch.Tensor, Optional[torch.Tensor]]:
     """Pick the channels that are actually doing something.
 
-    `weights` is (n, *spatial).  `alive` marks where a channel contributes at
-    all and may be given per channel (n,), per cell (*spatial) or already
+    `weights` is (n, *rest): the first axis is the term axis, the rest is
+    whatever the mux carries (the channel pair, plus the spatial axes for a
+    spatial mux).  `alive` marks where a channel contributes at all and may
+    be given per term (n,), per term and cell (n, *spatial) or already
     shaped like the weights.  A channel is kept when it is alive and its
-    weight exceeds `threshold` *somewhere* -- so a 2D mux keeps a channel that
-    is dead in part of the domain and zeroes it there.
+    weight exceeds `threshold` *somewhere* -- so a 2D mux keeps a channel
+    that is dead in part of the domain and zeroes it there.
 
     Returns (ids, weights of the kept channels, their liveness mask).
     """
@@ -318,10 +350,13 @@ def select_channels(
     if alive is not None:
         a = torch.as_tensor(alive).to(torch.bool)
         if a.dim() == 1 and a.shape[0] == w.shape[0]:
-            # per channel -> broadcast over the spatial axes
+            # per term -> broadcast over the rest
             a = a.reshape(a.shape[0], *([1] * (w.dim() - 1)))
+        elif a.dim() and a.shape[0] == w.shape[0] and tuple(a.shape[1:]) == tuple(w.shape[3:]):
+            # per term and cell -> broadcast over the channel axes
+            a = a.reshape(a.shape[0], *([1] * (w.dim() - a.dim())), *a.shape[1:])
         elif a.shape == tuple(w.shape[1:]):
-            # per cell -> broadcast over the channel axis
+            # per cell -> broadcast over the term axis
             a = a.reshape(*([1] * (w.dim() - a.dim())), *a.shape)
         mask = a.expand_as(w)
         w = w * mask
@@ -367,7 +402,12 @@ def _same(a: Optional[torch.Tensor], b: Optional[torch.Tensor]) -> bool:
 
 
 def render_mux(op: Combined, name_fn: Callable[[int], str]) -> str:
-    """`token(w=+0.010)` / `token(w=-0.010,p=0.120)`, one entry per channel."""
+    """`token(w=+0.010)` / `token(w=-0.010,p=0.120)`, one entry per term.
+
+    A term's weight is a matrix -- one column per output channel -- so it is
+    summarised the same way a spatial field is: the mean over the matrix,
+    with its spread.  A single-channel mux says just the value.
+    """
     parts = []
     for j, token_id in enumerate(op.ids):
         chunk = "{}(w={})".format(name_fn(token_id), format_value(op.weights[j], "{:+.3f}"))
@@ -408,9 +448,39 @@ def _quantities(stage: Combined, cmap_signed: str, cmap_prob: str):
 
 
 def _n_panels(stage: Combined, quantities) -> int:
+    """How many panels one op needs.
+
+    A non-spatial mux is one heatmap of its matrix (terms x out-channels)
+    per quantity.  A spatial mux needs one heatmap per (term, out-channel)
+    pair -- the matrix's spatial axes are drawn as the map.
+    """
+    n_terms, chan_out, chan_in = stage.weights.shape[:3]
     if stage.is_spatial:
-        return stage.weights.shape[0] * len(quantities)
+        return n_terms * chan_out * len(quantities)
     return len(quantities)
+
+
+def _matrix_panels(values: torch.Tensor, is_spatial: bool):
+    """The panels one quantity turns into.
+
+    A non-spatial matrix gives one panel: the matrix itself, ``(terms,
+    chan_out, chan_in)`` flattened to ``(terms, chan_out * chan_in)``.  A
+    spatial matrix gives one panel per (term, out-channel): the field.
+    """
+    v = values.detach().to(torch.float32).cpu()
+    n_terms, chan_out, chan_in = v.shape[:3]
+    if not is_spatial:
+        # (terms, chan_out, chan_in) -> (terms, chan_out * chan_in)
+        return [(v[t].reshape(chan_out * chan_in).numpy(), t) for t in range(n_terms)], None
+    spatial = tuple(v.shape[3:])
+    panels = []
+    for t in range(n_terms):
+        for c in range(chan_out):
+            # the in-channel axis is summed away: a panel shows the field
+            # a term contributes to one output channel
+            panels.append((v[t, c].sum(dim=0).numpy(), (t, c)))
+    return panels, spatial
+
 
 def _draw_op_panels(fig, axs, op: OpReport, name_fn, quantities) -> None:
     """Draw one op's panels onto the given axes (left to right)."""
@@ -429,35 +499,45 @@ def _draw_op_panels(fig, axs, op: OpReport, name_fn, quantities) -> None:
             else:
                 norm = None
             for j, token_id in enumerate(stage.ids):
-                ax = axs[col]
-                im = ax.imshow(v[j].numpy(), cmap=cmap, norm=norm, origin="lower")
-                ax.set_title(
-                    "op {} {} {}".format(op.index, name_fn(token_id), label),
-                    fontsize=8,
-                )
-                ax.set_xticks([])
-                ax.set_yticks([])
-                fig.colorbar(im, ax=ax, fraction=0.046)
-                col += 1
+                for c in range(stage.weights.shape[1]):
+                    ax = axs[col]
+                    # one field per (term, out-channel): the in-channel axis
+                    # of the matrix is summed away
+                    field = v[j, c].sum(dim=0) if v.dim() > 3 else v[j, c]
+                    im = ax.imshow(field.numpy(), cmap=cmap, norm=norm, origin="lower")
+                    ax.set_title(
+                        "op {} {} ->ch{} {}".format(op.index, name_fn(token_id), c, label),
+                        fontsize=8,
+                    )
+                    ax.set_xticks([])
+                    ax.set_yticks([])
+                    fig.colorbar(im, ax=ax, fraction=0.046)
+                    col += 1
         else:
             ax = axs[col]
             names = [name_fn(t) for t in stage.ids]
-            y = list(range(len(names)))
-            vals = v.reshape(v.shape[0], -1).mean(dim=1)
-            colors = (
-                ["#b2182b" if x > 0 else "#2166ac" for x in vals]
-                if signed
-                else ["#2166ac"] * len(vals)
-            )
-            ax.barh(y, vals.tolist(), color=colors, height=0.7)
-            ax.set_yticks(y)
+            # the matrix: rows are the terms, columns the (out, in) channel pairs
+            chan_out, chan_in = stage.weights.shape[1:3]
+            mat = v.reshape(v.shape[0], chan_out * chan_in).numpy()
+            if signed:
+                lim = float(torch.as_tensor(mat).abs().max()) if mat.size else 0.0
+                if lim > 0:
+                    norm = TwoSlopeNorm(vmin=-lim, vcenter=0.0, vmax=lim)
+                else:
+                    norm = None
+            else:
+                norm = None
+            im = ax.imshow(mat, cmap=cmap, norm=norm, aspect="auto", origin="lower")
+            ax.set_yticks(range(len(names)))
             ax.set_yticklabels(names, fontsize=8)
-            ax.axvline(0.0, color="#888888", linewidth=0.8)
+            ax.set_xticks(range(chan_out * chan_in))
+            ax.set_xticklabels(
+                ["{}-{}".format(o, k) for o in range(chan_out) for k in range(chan_in)],
+                fontsize=7,
+                rotation=90,
+            )
             ax.set_title("op {} {}".format(op.index, label), fontsize=9)
-            ax.grid(axis="x", color="#dddddd", linewidth=0.6)
-            ax.set_axisbelow(True)
-            for spine in ("top", "right"):
-                ax.spines[spine].set_visible(False)
+            fig.colorbar(im, ax=ax, fraction=0.046)
             col += 1
 
 
@@ -469,9 +549,10 @@ def plot_op(
 ):
     """Small multiples of one op: weights (signed) and probabilities.
 
-    A 1D mux gives a bar per channel; a spatial mux gives one heatmap per
-    channel.  Weights and probabilities never share an axis -- they are two
-    measures, so they are two panels.
+    A mux's weight is a *matrix* -- terms x (in, out) channels -- so it is
+    drawn as a heatmap; a spatial mux draws one heatmap per (term, channel).
+    Weights and probabilities never share an axis -- they are two measures,
+    so they are two panels.
     """
     from matplotlib import pyplot as plt
 
@@ -495,9 +576,9 @@ def plot_stack(
 ):
     """One row per op: the whole stack's weights (and probabilities).
 
-    A stack whose muxes are spatial needs one heatmap per (op, channel), so
-    the grid is (ops) x (channels x quantities) -- a table of small multiples.
-    A stack whose muxes are 1D instead gets one bar chart per op.
+    Every row is the op's weight *matrix* as a heatmap (terms x channels);
+    a spatial op needs one heatmap per (term, channel), so the grid is
+    (ops) x (panels per op) -- a table of small multiples.
     """
     from matplotlib import pyplot as plt
 
@@ -505,7 +586,7 @@ def plot_stack(
         raise ValueError("nothing to plot")
 
     # every op gets its own row; the columns are as many as the widest op
-    # needs (a spatial op needs one panel per channel and quantity)
+    # needs (a spatial op needs one panel per term and channel)
     per_op = []
     for op in reports:
         quantities = _quantities(op.final, cmap_signed, cmap_prob)
@@ -514,7 +595,7 @@ def plot_stack(
     nrows = len(per_op)
     ncols = max(n for _, _, n in per_op)
 
-    # a spatial row draws heatmaps and needs to be taller than a 1D bar row
+    # a spatial row draws field heatmaps and needs to be taller
     heights = [3.4 if op.final.is_spatial else 2.2 for op, _, _ in per_op]
 
     fig = plt.figure(figsize=(3.5 * ncols, sum(heights)))

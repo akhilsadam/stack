@@ -281,13 +281,23 @@ class RunManager:
             filename = name
 
         # Handle different object types
+        import torch
+
         if hasattr(obj, "state_dict"):  # torch.nn.Module
             filepath = artifacts_dir / f"{filename}.pt"
-            import torch
             torch.save(obj.state_dict(), filepath)
+        elif torch.is_tensor(obj):  # a bare tensor (e.g. a weight matrix)
+            filepath = artifacts_dir / f"{filename}.pt"
+            torch.save(obj.detach().cpu(), filepath)
         elif hasattr(obj, "savefig"):  # matplotlib figure
             filepath = artifacts_dir / f"{filename}.png"
             obj.savefig(filepath, dpi=300)
+        elif isinstance(obj, dict) and obj and all(
+            torch.is_tensor(v) for v in obj.values()
+        ):
+            # a dict of tensors: they go into one file, as tensors
+            filepath = artifacts_dir / f"{filename}.pt"
+            torch.save({k: v.detach().cpu() for k, v in obj.items()}, filepath)
         elif isinstance(obj, dict):
             filepath = artifacts_dir / f"{filename}.yaml"
             with open(filepath, "w") as f:

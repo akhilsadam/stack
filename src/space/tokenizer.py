@@ -27,9 +27,60 @@ from .util import *
 from .token import *
 from .operator import *
 from .report import render_op, render_gate, plot_stack
+from .plot import (
+    collect_weights,
+    plot_weight_matmul,
+    plot_weight_flow,
+    plot_weight_projection,
+)
 from .diagram import Diagram, render_diagram
+from .param import (
+    OpParamV3,
+    OpParamV4,
+)
+from .param.mux import ReadoutMux, SpatialReadoutMux
 
 from .opt.GNA import GradNormAdam
+
+
+# the read-out mux, by name: the config picks the type, so the read-out can
+# become a spatial (feature-learning) mux later without touching the code
+_READOUTS = {
+    "ternary": ReadoutMux,
+    "spatial": SpatialReadoutMux,
+}
+
+
+def _readout_mux(kind):
+    """The read-out mux class for a config name.
+
+    ``ternary`` is the plain signed-weight read-out; ``spatial`` is the
+    variant whose matrix varies over space.  The name is what the config
+    carries, so a different kind can be swapped in without changing the
+    call site.
+    """
+    return _READOUTS.get(str(kind).lower(), ReadoutMux)
+
+
+# the op's parameter set, by name: the config picks the mux, so the weights
+# can be spatial (2D weights over xy) without touching the code
+_PARAMS = {
+    "v3": OpParamV3,
+    "v4": OpParamV4,
+}
+
+
+def operator_bases(kind="v3"):
+    """The operator's bases for a config name.
+
+    The second base is the op's parameter set -- it carries the mux, so
+    it is what decides whether the weights are a plain matrix or a spatial
+    one.  The name comes from the config, the same way the read-out's
+    type does.
+    """
+    param = _PARAMS.get(str(kind).lower(), OpParamV3)
+    return [OpRep, param]
+
 
 class Vocab:
 
@@ -37,7 +88,7 @@ class Vocab:
         self,
         tokens: List[Token],
         seq_len: int = 64,
-        operator_bases = [OpRep, OpParam],
+        operator_bases = None,
         **kwargs,
     ):
         self.seq_len = seq_len
@@ -57,8 +108,34 @@ class Vocab:
 
         print([token.token for token in self.tokens])
         # self.pad_token_id = self.token_to_id["<unk>"]
-        self._Operator = Operator(operator_bases)
-        self.shape = kwargs['grid'] # B [CHW]
+        # The operator's bases carry the mux: the second one is the op's
+        # parameter set, and it is what makes the weights a matrix (and
+        # what makes them spatial).  The default is the plain ternary mux.
+        #
+        # ``_Operator`` is the built operator class the caller hands in;
+        # ``operator_bases`` is the same thing one level down, so either
+        # can choose the mux.
+        if operator_bases is None:
+            built = kwargs.get("_Operator")
+            if built is not None:
+                self._Operator = built
+            else:
+                operator_bases = [OpRep, OpParam]
+        if operator_bases is not None:
+            self._Operator = Operator(operator_bases)
+        # The grid carries the hidden width in its channel slot, so every
+        # app has the same layout: ``(B, chan, *spatial)``.  A grid that
+        # has no channel slot gets one; a grid that has one takes the
+        # config's ``chan``.
+        grid = tuple(kwargs['grid'])  # B [CHW]
+        chan = kwargs.get('chan', None)
+        self.had_channels = len(grid) >= 3
+        if not self.had_channels:
+            # no channel slot: insert one (a 1D grid is ``(B, W)``)
+            grid = (grid[0], 1 if chan is None else chan, *grid[1:])
+        else:
+            grid = (grid[0], grid[1] if chan is None else chan, *grid[2:])
+        self.shape = grid # B [CHW]
 
     def __len__(self):
         return len(self.tokens)
@@ -123,8 +200,20 @@ class Stack(nn.Module):
         )
 
         self.capacity = kwargs.get("capacity", 4)
+        # `chan` is the hidden width: the stack carries that many channels and
+        # the ops mix their terms through a matrix instead of a linear
+        # combination.  The vocab's grid already carries it (see Vocab).
+        self.chan = self.vocab.shape[1] if len(self.vocab.shape) >= 3 else 1
+        self.grid = tuple(self.vocab.shape)
+
         # self.stack = self.init_stack
-        self.register_buffer('stack', torch.ones((self.capacity, *self.vocab.shape)))
+        self.register_buffer('stack', torch.ones((self.capacity, *self.grid)))
+
+        # the read-out: a mux that mixes the stack's channels into the single
+        # output channel.  Its type is chosen from config, like the ops'.
+        self.readout = _readout_mux(kwargs.get("readout", "ternary"))(
+            chan=self.chan, grid=self.grid
+        )
 
         self.T0 = T0
         self.temp = nn.Parameter(torch.ones(self.vocab.seq_len))
@@ -146,8 +235,27 @@ class Stack(nn.Module):
     def reset_accum(self):
         self._term_entropy = torch.tensor(0.0)
 
+    def _lift_channels(self, stack):
+        """Bring a stack to the hidden width.
+
+        The stack carries ``chan`` channels, but an incoming value -- the
+        evaluator's field, say -- can have just one.  The channel axis is
+        lifted by repeating the value, the same way a term with a single
+        channel is lifted to the hidden width before the mux contracts it.
+        """
+        # the stack is the grid with a capacity axis in front, so the
+        # channel axis is the grid's channel axis, one further along
+        nsp = len(self.grid) - 2          # the spatial axes of the grid
+        axis = stack.dim() - nsp - 1      # the channel axis
+        if stack.shape[axis] == self.chan:
+            return stack
+        reps = [1] * stack.dim()
+        reps[axis] = self.chan
+        return stack.repeat(*reps)
+
     def forward(self, stack_in=None, _eval=False, **kwargs):
-        stack = stack_in or self.stack
+        stack = stack_in if stack_in is not None else self.stack
+        stack = self._lift_channels(stack)
         temp = self.T(self.temp, self.T0)
         gate_temp = self.T(self.gate_temp)
         mux_val = []
@@ -178,9 +286,12 @@ class Stack(nn.Module):
         # assign cached vars
         self._term_entropy = self._term_entropy + _entropy
 
-        return stack[-1] # last element
-        # out = stack[-1]
-        # return out
+        out = self.readout(stack[-1]) # last element, read out to one channel
+        # a 1D app has no channel slot of its own, so the read-out's single
+        # channel is squeezed away -- the output keeps the app's own shape
+        if not self.vocab.had_channels:
+            out = out.squeeze(1)
+        return out
 
     @torch.no_grad()
     def report(self, threshold = 0.05):
@@ -232,6 +343,93 @@ class Stack(nn.Module):
     def plot_report(self, path = None, threshold = 0.05):
         """Plot the mux weights (and probabilities) of the whole stack."""
         return plot_stack(self.report(threshold=threshold), self.vocab.id_to_token.get, path=path)
+
+    @torch.no_grad()
+    def plot_weights(self, path = None, version = "matmul"):
+        """The whole stack's weights, drawn.
+
+        Three versions, all reading the same collected data:
+
+        ``"matmul"``  the stack runs right to left, each op drawn as one
+            matrix multiplication -- the terms on the left, summed in the
+            middle, the weights on the right.
+        ``"flow"``  the stack runs left to right in execution order, each
+            op drawn as a slab in depth.
+        ``"projection"``  the whole stack as one table: the terms run
+            down the page, the layers across it, and every cell is that
+            pair's channel matrix drawn as a matrix.
+
+        The counterpart of :meth:`plot_report`: that one draws a table of
+        per-op heatmaps, this one draws the entire stack as one map.
+        """
+        plotter = {
+            "matmul": plot_weight_matmul,
+            "flow": plot_weight_flow,
+            "projection": plot_weight_projection,
+        }[version]
+        return plotter(self.collected_weights(), path=path)
+
+    @torch.no_grad()
+    def collected_weights(self):
+        """The stack's weights, gathered for the weight plots.
+
+        Everything the plots need in one object: the ops' matrices, the
+        read-out's, and the constant ``1`` -- the affine's scale and
+        shift, which is one more term of every op's sum.
+        """
+        ops = [op.weight_tensor().cpu() for op in self.ops]
+        scales, offsets = [], []
+        for op in self.ops:
+            aff = getattr(op, "affine", None)
+            if aff is None:
+                scales.append(torch.ones(self.chan))
+                offsets.append(torch.zeros(self.chan))
+                continue
+            # the affine is per channel: both its scale and its shift carry
+            # one number per channel, and the shift is not collapsed to one
+            # -- the constant term's value differs across the channels.
+            scales.append(aff.affine_scale.detach().reshape(-1).cpu())
+            offsets.append(aff.affine_shift.detach().reshape(-1).cpu())
+        return collect_weights(
+            ops=ops,
+            scales=torch.stack(scales) if scales else torch.zeros(0),
+            offsets=torch.stack(offsets) if offsets else torch.zeros(0),
+            readout=self.readout.weight_tensor().cpu(),
+            names=[self.vocab.id_to_token.get(i, "t{}".format(i))
+                   for i in range(len(self.vocab))],
+        )
+
+    @torch.no_grad()
+    def weight_tensors(self) -> Dict[str, torch.Tensor]:
+        """The stack's weight matrices, as plain tensors.
+
+        One entry per op (``"op0"``, ``"op1"``, ...) holding that op's mux
+        matrix, plus ``"readout"`` for the read-out's.  The matrices are
+        ``(n_terms, chan_out, chan_in)`` -- plus the spatial axes for a
+        spatial mux -- so this is what gets checkpointed and plotted; the
+        read-out's is ``(chan, chan_out)``, since it mixes channels and
+        not terms.
+        """
+        out = {}
+        for i, op in enumerate(self.ops):
+            out[f"op{i}"] = op.weight_tensor().cpu()
+        out["readout"] = self.readout.weight_tensor().cpu()
+        return out
+
+    @torch.no_grad()
+    def weight_stack(self) -> Dict[str, torch.Tensor]:
+        """The stack's weights as two tensors.
+
+        ``ops``     ``(n_ops, C_out, C_in, n_terms)`` -- "L C_out C_in", terms
+                     trailing (``+ *spatial`` for a spatial mux).
+        ``readout`` ``(C_out, C_in)`` -- kept separate: it mixes the stack's
+                     channels, not the vocabulary's terms.
+        """
+        ops = [op.weight_tensor().cpu() for op in self.ops]
+        return {
+            "ops": torch.stack(ops) if ops else torch.zeros(0),
+            "readout": self.readout.weight_tensor().cpu(),
+        }
 
     def _train(self, _eval, lr=1e-2, **kwargs):
         """Train the stack.
