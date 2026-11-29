@@ -1,6 +1,25 @@
 
 eps = 1e-12
 
+
+def einsum_labels(count, taken=()):
+    """``count`` distinct einsum subscripts, skipping the taken ones.
+
+    ``torch.einsum`` allows only 26 lowercase letters and a repeated
+    subscript means a *diagonal* contraction, so every axis of a tensor
+    needs its own letter -- and it must not clash with the letters the
+    other operand already uses.
+    """
+    out = []
+    for ch in "abcdefghijklmnopqrstuvwxyz":
+        if ch in taken or ch in out:
+            continue
+        out.append(ch)
+        if len(out) == count:
+            break
+    return "".join(out)
+
+
 def create_optimizer(model, optimizer, base_lr=1e-3):
     param_groups = {}
     

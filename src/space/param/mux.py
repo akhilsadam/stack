@@ -1,121 +1,54 @@
+"""The mux: how an op mixes its terms into its value.
+
+A mux holds a **weight matrix** rather than a weight vector::
+
+    W : (n_terms, chan_out, chan_in)          non-spatial
+    W : (n_terms, chan_out, chan_in, *spatial) spatial
+
+and the op's value is the matrix contraction of the terms against it::
+
+    out[b, c_out, s] = sum_t sum_k  W[t, c_out, c_in] * term[b, c_in, s, t]
+
+The matrix is laid out **outputs first, inputs second** -- the same way a
+linear layer's weight reads, so nothing has to be permuted to use it.
+
+For ``chan_in == chan_out == 1`` this is exactly the linear combination of
+terms the machine has always done -- ``sum_t W[t] * term[t]`` -- so the
+single-channel case is not a special case, it is the same contraction with a
+``(n, 1, 1)`` matrix.  Nothing in this file branches on the channel count.
+
+Terms that come from the fixed inputs (``q``, ``psi``, ...) have one channel;
+they are **tiled** up to ``chan`` before the contraction, so ``chan_in`` is
+always ``chan``.  That is what keeps the contraction to a single einsum.
+
+Every mux keeps exactly **one** parameter, named ``weights``.  A mux that
+wants a probability gets it *from* its weights (see ``space/param/mux_old.py``
+for the parked muxes that used to carry a separate logit matrix).
+
+The shape conventions and the reasoning behind them are written up in
+``space/param/doc.md``.
+"""
+
 import math
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
-from space.util import eps
+from space.util import eps, einsum_labels
 from space.report import MuxReport, select_channels
 
 from .mag import alive_mask
 
-def _simplex_report(p, hp, label):
-    """Report of a probabilistic mux: the channels that carry real probability."""
-    ids = torch.where(p > 0.1)[0]
-    return MuxReport(
-        ids=ids.tolist(),
-        weights=p[ids],
-        probs=p[ids],
-        hard_weights=hp[ids],
-        label=label,
-    )
-
-def _signed_report(weights, kwargs, label):
-    """Report of a signed weight mux: it has no probability, the weight *is* the answer."""
-    alive = alive_mask(kwargs, 1e-10)
-    ids, w, mask = select_channels(weights, alive)
-    return MuxReport(ids=ids, weights=w, hard_weights=w, mask=mask, label=label)
+__all__ = [
+    "Mux",
+    "TernaryMuxV4",
+    "TernaryMuxV4Spatial",
+    "ReadoutMux",
+    "SpatialReadoutMux",
+    "spatial_shape",
+]
 
 
-class SoftmaxMux(nn.Module):
-    def __init__(self):
-
-        # self.term_logits = nn.Parameter(0.1 * torch.ones(self.n) / self.n)
-        self.term_logits = nn.Parameter(0.1 * torch.rand(self.n))
-        if self.token_id >= 0:
-            self.term_logits.data.fill_(0.0)
-            self.term_logits.data[self.token_id] = 1.0
-
-    def term_entropy(self, p):
-        return -(p * torch.log(p + eps)).sum() / math.log(p.shape[0] + eps)
-
-    def p(self, temp):
-        logits = self.term_logits
-        logits = logits / temp
-        # logits = logits * 0.001 / temp # doesn't work even with lower temp, softmax pushes
-        p = F.softmax(logits, dim=0)
-        hp = F.softmax(logits / 1e-5, dim=0)
-
-        # p = F.gumbel_softmax(logits, dim=0, tau=temp, hard=True)
-
-        entropy = self.term_entropy(p)
-        return p, hp, entropy
-
-    def channel_report(self, *args, **kwargs):
-        p, hp, _ = self.p(kwargs.get('temp', 1e-4))
-        return _simplex_report(p, hp, __class__.__name__)
-
-
-class SigmoidMux(nn.Module):
-    def __init__(self):
-
-        # self.term_logits = nn.Parameter(0.1 * torch.ones(self.n) / self.n)
-        # self.term_logits = nn.Parameter(0.0001 * torch.rand(self.n)) # init temp not important, need temp scaling
-        self.term_logits = nn.Parameter(0.1 * (torch.rand(self.n) - 0.5))
-        # self.term_logits = nn.Parameter(0.1 * torch.rand(self.n))
-
-        if self.token_id >= 0:
-            self.term_logits.data.fill_(0.0)
-            self.term_logits.data[self.token_id] = 1.0
-
-        # self.term_logits.scaling_factor = (1/6) * self.m * self.L
-
-    def term_entropy(self, p):
-        return -(p * torch.log(p + eps)).sum() / math.log(p.shape[0] + eps)
-
-    def p(self, temp):
-        logits = self.term_logits * 0.001
-        logits = logits / temp
-        p = torch.sigmoid(logits)
-        p = p / p.sum()
-
-        hp = torch.sigmoid(logits / 1e-5)
-        hp = hp / hp.sum()
-        # print(p)
-
-        entropy = self.term_entropy(p)
-        return p, hp, entropy
-
-    def channel_report(self, *args, **kwargs):
-        p, hp, _ = self.p(kwargs.get('temp', 1.0))
-        return _simplex_report(p, hp, __class__.__name__)
-
-
-class TernaryMuxV4(nn.Module): #
-    def __init__(self):
-
-        # self.term_logits = nn.Parameter(torch.zeros(self.n))
-        self.weights = nn.Parameter(torch.ones(self.n) * 0.0001)
-        # self.weights = nn.Parameter(torch.rand(self.n) * 0.01)
-
-    def term_entropy(self, p):
-        return -(p * torch.log(p + eps)).sum() / math.log(p.shape[0] + eps)
-
-    def p(self, temp):
-
-        q = self.weights
-
-        a = q
-        ha = q
-        # q = self.quantize(self.weights)
-
-        entropy = 0.0 #self.term_entropy(q.abs())
-        return a, ha, entropy
-
-    def channel_report(self, *args, **kwargs):
-        return _signed_report(self.weights, kwargs, __class__.__name__)
-
-
-def _spatial_shape(grid):
+def spatial_shape(grid):
     """The spatial part of a grid: everything after the batch and channel.
 
     (B, C, H, W) -> (H, W);  (B, W) -> (W,)
@@ -126,289 +59,210 @@ def _spatial_shape(grid):
     return g[1:]
 
 
-class TernaryMuxV4Spatial(nn.Module):
+# the old private name, kept because other modules import it
+_spatial_shape = spatial_shape
+
+
+def _signed_report(weights, alive, label):
+    """Report of a signed weight mux: the weight *is* the answer."""
+    ids, w, mask = select_channels(weights, alive)
+    return MuxReport(ids=ids, weights=w, hard_weights=w, mask=mask, label=label)
+
+
+class Mux:
+    """What every mux needs: the channel geometry and the matrix layout.
+
+    A mux's matrix has ``chan`` input channels and ``chan`` output channels.
+    A *spatial* mux appends the spatial axes after them.
+    """
+
+    SPATIAL = False
+
+    def _init_geometry(self):
+        """Set the channel/spatial geometry from the op's grid.
+
+        The op carries its grid as ``self.shape`` (``[B, C, H, W]`` or
+        ``[B, W]``); the channel slot is the hidden width.
+        """
+        self.chan = self.shape[1] if len(self.shape) >= 3 else 1
+        self.spatial_shape = spatial_shape(self.shape)
+
+    @property
+    def weight_shape(self):
+        """The shape of the mux's weight matrix: ``(n_terms, chan_out, chan_in)``."""
+        if self.SPATIAL:
+            return (self.n, self.chan, self.chan, *self.spatial_shape)
+        return (self.n, self.chan, self.chan)
+
+    def _init_matrix(self, value=0.0001):
+        """A matrix of the right shape, filled with ``value``."""
+        sign_rand = torch.randn(self.weight_shape)
+        sign_rand = (torch.abs(sign_rand) + 1e-8) * torch.sign(sign_rand)
+        return nn.Parameter(sign_rand * value)
+
+    def weight_tensor(self) -> torch.Tensor:
+        """The mux's weight matrix, as a plain tensor.
+
+        Every mux keeps its matrix in ``self.weights``; this is the one
+        place that knows how to find it, so the reporting and the
+        checkpointing code does not have to.
+        """
+        return self.weights.detach()
+
+
+class TernaryMuxV4(Mux, nn.Module):
+    """A signed weight mux: the matrix *is* the mixing coefficient.
+
+    The weights are ``(n_terms, chan, chan)``.  For ``chan == 1`` this is
+    the ``(n,)`` vector it always was, and the op's value is the same linear
+    combination of terms.
+    """
+
+    def __init__(self):
+        self._init_geometry()
+        self.weights = self._init_matrix(0.0001)
+
+    def term_entropy(self, p):
+        flat = p.reshape(p.shape[0], -1)
+        return -(flat * torch.log(flat + eps)).sum() / (math.log(p.shape[0] + eps) * flat.shape[1])
+
+    def p(self, working_set, temp=1.0):
+        self._cached_alive = alive_mask(working_set, 1e-10, spatial=self.SPATIAL).detach()
+
+        q = self.weights
+        a = q
+        ha = q
+        entropy = 0.0
+        return a, ha, entropy
+
+    def channel_report(self, *args, **kwargs):
+        return _signed_report(self.weights, self._cached_alive, __class__.__name__)
+
+
+class TernaryMuxV4Spatial(TernaryMuxV4):
     """Like :class:`TernaryMuxV4`, but the weights vary over space.
 
-    The weights are ``(n, *spatial)``: one field per channel, so the mux can
-    pick a different channel in different places.  The operator mixes over
-    the channel axis, so :meth:`p` hands the field back with the channel
-    axis last -- everything else about the mux is unchanged.
+    The weights are ``(n_terms, chan, chan, *spatial)``: one field per
+    (term, channel) pair, so the mux can pick a different channel in
+    different places.
     """
 
     SPATIAL = True
 
-    def __init__(self):
+    def _init_geometry(self):
+        super()._init_geometry()
+        # a spatial mux's matrix carries the spatial axes after the channels
+        self.spatial_shape = spatial_shape(self.shape)
 
-        self.spatial_shape = _spatial_shape(self.shape)
-        self.weights = nn.Parameter(torch.ones(self.n, *self.spatial_shape) * 0.01)
 
-    def p(self, temp):
-        q = self.weights
+class ReadoutMux(nn.Module):
+    """The read-out: mixes the stack's channels into the output channel(s).
 
-        a = q
-        ha = q
-        entropy = 0.0
-        return self._op_axis(a), self._op_axis(ha), entropy
+    This is a plain linear layer -- ``w : (chan, chan_out)`` -- over the
+    stack's channels.  There is no term axis: the read-out does not mix the
+    vocabulary's terms, it mixes the stack's *channels*.
 
-    def _op_axis(self, x):
-        """(n, *spatial) -> (*spatial, n): the operator mixes over the last axis."""
-        return x.movedim(0, -1)
+    It is a mux like any other, so it can become spatially varying later
+    (feature learning) by giving it the spatial axes: see
+    :class:`SpatialReadoutMux`.
+
+    The read-out is not a term-mixing mux -- it has no working set, no
+    temperature and no entropy -- so it does not pretend to have one.  It
+    carries its matrix and contracts it against the stack directly.
+    """
+
+    SPATIAL = False
+
+    def __init__(self, chan, grid, chan_out=1):
+        super().__init__()
+        self.chan = chan
+        self.chan_out = chan_out
+        self.spatial_shape = spatial_shape(grid)
+        self.weights = nn.Parameter(torch.ones(chan, chan_out) * 0.0001)
+
+    def weight_tensor(self) -> torch.Tensor:
+        """The read-out's matrix, as a plain tensor."""
+        return self.weights.detach()
+
+    def _load_from_state_dict(self, state_dict, prefix, *args, **kwargs):
+        """Migrate a read-out saved with the old ``(chan, chan, 1)`` shape.
+
+        The old matrix is reduced the way it was *used*: the term axis was
+        summed over, so the migrated weight is the term-axis sum of the
+        old one.  That is exactly what the old read-out computed for a
+        single channel, so an old checkpoint keeps its behaviour.
+        """
+        key = prefix + "weights"
+        old = state_dict.get(key, None)
+        if old is not None and tuple(old.shape) != tuple(self.weights.shape):
+            state_dict[key] = self._migrate_readout(old)
+        return super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
+
+    def _migrate_readout(self, old: torch.Tensor) -> torch.Tensor:
+        """Reduce an old ``(chan, chan, 1)`` read-out to ``(chan, chan_out)``."""
+        if old.dim() == 3:
+            old = old.sum(dim=0)          # (in_chan, out_chan)
+        else:
+            old = old.reshape(old.shape[0], -1)
+        want = self.weights.shape
+        if old.shape[0] != want[0]:
+            old = old[:want[0]].sum(dim=0, keepdim=True).expand(want[0], -1)
+        if old.shape[1] != want[1]:
+            if old.shape[1] == 1:
+                old = old.expand(-1, want[1]).contiguous()
+            else:
+                old = old[:, :want[1]]
+        return old.to(self.weights.dtype)
+
+    def forward(self, stack_in):
+        """Mix ``(B, chan, *spatial)`` down to ``(B, chan_out, *spatial)``."""
+        w = self.weights
+        # the matrix follows the stack's dtype -- ``einsum`` does not
+        # promote mixed dtypes the way ``*`` does
+        if w.dtype != stack_in.dtype:
+            w = w.to(stack_in.dtype)
+        nsp = stack_in.dim() - 2
+        L = einsum_labels(1, taken="ko")        # the batch axis
+        S = einsum_labels(nsp, taken="ko" + L)
+        # (C, C_out) x (B, C, *sp) -> (B, C_out, *sp); the channel axis is
+        # 'k' on both sides, which is what pairs the rows with the channels
+        mixed = torch.einsum(f"ko,{L}k{S}->{L}o{S}", w, stack_in)
+        return mixed
 
     def channel_report(self, *args, **kwargs):
-        return _signed_report(self.weights, kwargs, __class__.__name__)
-
-
-class TernaryMuxV3(nn.Module): #
-    def __init__(self):
-
-        self.term_logits = nn.Parameter(torch.zeros(self.n))
-        self.weights = nn.Parameter(torch.ones(self.n) * 0.1)
-
-    def term_entropy(self, p):
-        return -(p * torch.log(p + eps)).sum() / math.log(p.shape[0] + eps)
-
-    def quantize(self, w, p):
-        # https://arxiv.org/pdf/2402.17764
-        # (mod) BitNet b1.58
-        y = min(w.abs().mean(), 1e-8)
-        w_q = w / y
-        w_q = w_q + p * (torch.round(w_q) - w_q).detach()
-        w_q = w_q * y
-        w_q = w_q + p * (torch.clamp(w_q, -1.0, 1.0) - w_q).detach()
-
-        return w_q
-
-    def p(self, temp):
-        p = torch.sigmoid(self.term_logits * 0.001 / temp - 10)
-        q = self.quantize(self.weights, p)
-
-        a = q
-        ha = q
-
-        entropy = 0.0 # (1-p).sum() # 0.0 #self.term_entropy(a.abs())
-        return a, ha, entropy
-
-    def channel_report(self, *args, **kwargs):
-        temp = kwargs.get('temp', 1.0)
-        # the quantizer mixes a continuous weight with a rounded one; the
-        # probability of staying continuous is the only probability here
-        prob = torch.sigmoid(self.term_logits * 0.001 / temp - 10)
-        alive = alive_mask(kwargs, 0.01)
-        ids, weights, mask = select_channels(self.weights, alive)
+        rest = self.weights.shape[1:]
+        ids, ww, mask = select_channels(self.weights.reshape(self.chan, -1), None)
         return MuxReport(
             ids=ids,
-            weights=weights,
-            probs=prob[ids],
-            hard_weights=self.quantize(self.weights, 0.0)[ids],
+            weights=ww.reshape(len(ids), *rest),
+            hard_weights=ww.reshape(len(ids), *rest),
             mask=mask,
             label=__class__.__name__,
         )
 
-      # logits = self.term_logits * 0.001
-        # logits = logits / temp
 
-        # p = torch.sigmoid(1/temp - 10) # not bad, but quant can get noisy
-        # q = self.weights * p + self.quantize(self.weights) * (1 - p)
+class SpatialReadoutMux(ReadoutMux):
+    """A read-out whose matrix varies over space -- the feature-map read-out.
 
+    The matrix is ``(chan, chan_out, *spatial)``: one value per
+    (channel, output, pixel), so the read-out can pick a different channel
+    in different places.
+    """
 
-        # p = torch.sigmoid(1 / temp - 10)
-        # q = self.quantize(self.weights, p)
+    SPATIAL = True
 
-# class TernaryMux(nn.Module): # WORKS! but messy parametrization [UPDATE: depends on weight init, so not great; weights can get stuck]
-#     def __init__(self):
+    def __init__(self, chan, grid, chan_out=1):
+        super().__init__(chan, grid, chan_out=chan_out)
+        self.weights = nn.Parameter(
+            torch.ones(chan, self.chan_out, *self.spatial_shape) * 0.0001
+        )
 
-#         self.term_logits = nn.Parameter(0.1 * (torch.rand(self.n) - 0.5))
-#         self.weights = nn.Parameter(0.1 * (torch.rand(self.n) - 0.5)) # works might be special case, somehow this learns???
-#         # self.weights = nn.Parameter(1e-5 * torch.randn(self.n)) # ones, zeros fails, not great...
-
-#         if self.token_id >= 0: 
-#             self.term_logits.data.fill_(0.0)
-#             self.term_logits.data[self.token_id] = 1.0
-
-#         # self.term_logits.scaling_factor = (1/6) * self.m * self.L
-
-#     def term_entropy(self, p):
-#         return -(p * torch.log(p + eps)).sum() / math.log(p.shape[0] + eps)
-
-#     def quantize(self, w):
-#         # https://arxiv.org/pdf/2402.17764
-#         # (exactly as in) BitNet b1.58
-#         y = w.abs().mean()
-#         w_q = torch.round(w / (y + 1e-10))
-#         w_q = torch.clamp(w_q, -1.0, 1.0)
-#         return w_q
-
-#     def p(self, temp):
-#         logits = self.term_logits * 0.001
-#         logits = logits / temp
-#         p = torch.sigmoid(logits)
-#         q = self.quantize(self.weights)
-#         a = p * q
-
-#         hp = torch.sigmoid(logits / 1e-5)
-#         ha = hp * q
-
-#         entropy = self.term_entropy(a.abs())
-#         return a, ha, entropy
-
-#     def channel_ids(self, *args, **kwargs):
-#         cache_mag = kwargs.get('cache_mag', 1.0)
-#         temp = kwargs.get('temp', 1.0)
-#         p = torch.sigmoid(self.term_logits * 0.001 / temp) * self.quantize(self.weights).abs() * (cache_mag > 0.01)
-#         # print("token_p", p, self.term_logits)
-#         ids = torch.where(p > 0.1)[0]
-#         return ids.tolist(), p[ids]
-
-
-# class TernaryMux(nn.Module):
-#     def __init__(self):
-
-#         self.term_logits = nn.Parameter(0.1 * (torch.rand(self.n) - 0.5))
-#         self.sign_logits = nn.Parameter(0.1 * (torch.rand(self.n) - 0.5))
-
-#         if self.token_id >= 0: 
-#             self.term_logits.data.fill_(0.0)
-#             self.term_logits.data[self.token_id] = 1.0
-
-#         # self.term_logits.scaling_factor = (1/6) * self.m * self.L
-
-#     def term_entropy(self, p):
-#         return -(p * torch.log(p + eps)).sum() / math.log(p.shape[0] + eps)
-
-#     def p(self, temp):
-#         logits = self.term_logits * 0.001
-#         logits = logits / temp
-#         p = torch.sigmoid(logits)
-#         # sign_p = self.sign_logits# ## currently redundant w.r.t affine
-
-#         # print(p)
-#         entropy = self.term_entropy(p) #+ self.term_entropy(sign_p)
-
-#         # sign = self.sign_logits # 2 * sign_p - 1
-
-#         sign = self.sign_logits #+ 0.2 * (torch.round(self.sign_logits) - self.sign_logits).detach()
-
-#         a = p * sign
-
-#         return a, entropy
-
-#     def channel_id(self):
-#         return torch.argmax(self.term_logits).item()
-
-# class TernaryMux(nn.Module):
-#     def __init__(self):
-
-#         self.term_logits = nn.Parameter(0.1 * (torch.rand(self.n) - 0.5))
-        
-#         if self.token_id >= 0: 
-#             self.term_logits.data.fill_(0.0)
-#             self.term_logits.data[self.token_id] = 1.0
-
-#         # self.term_logits.scaling_factor = (1/6) * self.m * self.L
-
-#     def term_entropy(self, p):
-#         return -(p * torch.log(p + eps)).sum() / math.log(p.shape[0] + eps)
-
-#     def f(self, x, t, a=1e-4):
-#         # # smooth interpolation between sigmoid and double step
-#         u = 0.5 * (F.tanh((x-a)/t) + F.tanh((x+a)/t))
-#         tm = a * torch.clamp(t, max=1.0)
-#         s = F.tanh(x / tm)
-#         p = F.tanh(t)
-#         f = u * (1-p) + s * p
-#         # return f
-
-#         return F.tanh(x/t) # sigmoid
-
-#     def p(self, temp):
-#         logits = self.term_logits * 0.001 / temp
-#         # p = logits 
-#         # p = self.f(logits, torch.tensor(temp))
-#         p = F.tanh(logits)
-
-#         _p = p.abs()
-#         _p = _p / _p.sum()
-        
-#         # logits = self.term_logits * 0.001
-#         # logits = logits / temp
-#         # _p = torch.sigmoid(logits)
-#         # _p = _p / _p.sum()
-
-#         entropy = self.term_entropy(_p) # prob of nonzero
-#         # notice it cannot be + and - simultaneously so this is equivalent to ternary prob.
-#         # because + and - in mixture will collapse to 0.
-
-#         return p, entropy
-
-#     def channel_id(self):
-#         p = self.f(self.term_logits, torch.tensor(1e-4))
-#         p_nonz = p.abs()
-#         p_nonz = p_nonz / p_nonz.sum()
-
-#         return torch.argmax(p_nonz).item()
-
-# class TernaryMux(nn.Module):
-#     def __init__(self):
-
-#         self.term_logits = nn.Parameter(0.1 * torch.rand((self.n,3)))
-#         self.states = torch.tensor([0.0, -1.0, 1.0])[None,:]
-#         # problem with this is p(-1.0) = p(1.0) equiv. to p(0.0) = 1...
-
-#         if self.token_id >= 0: 
-#             self.term_logits.data.fill_(0.0)
-#             self.term_logits.data[self.token_id] = torch.tensor([0.0, 0.0, 1.0])
-
-#         # self.term_logits.scaling_factor = (1/6) * self.m * self.L
-
-#     def term_entropy(self, p):
-#         return -(p * torch.log(p + eps)).sum() / math.log(p.shape[0] + eps)
-
-#     def p(self, temp):
-#         logits = self.term_logits * 0.001
-#         logits = logits / temp
-#         _p = F.softmax(logits, dim=-1)
-
-#         entropy = self.term_entropy(_p)
-#         p = (_p * self.states).sum(dim=-1)
-#         return p, entropy
-
-#     def channel_id(self):
-#         logits = self.term_logits
-#         _p = F.softmax(logits, dim=-1)
-#         p_nonz = _p[:,1:].sum(dim=-1)
-#         p_nonz = p_nonz / p_nonz.sum()
-
-#         return torch.argmax(p_nonz).item()
-
-# class TernaryMux(nn.Module):
-#     def __init__(self):
-
-#         self.term_logits = nn.Parameter(0.1 * torch.rand(self.n))
-#         self.sign_logits = nn.Parameter(0.1 * torch.rand(self.n))
-
-#         if self.token_id >= 0: 
-#             self.term_logits.data.fill_(0.0)
-#             self.term_logits.data[self.token_id] = 1.0
-
-#         # self.term_logits.scaling_factor = (1/6) * self.m * self.L
-
-#     def term_entropy(self, p):
-#         return -(p * torch.log(p + eps)).sum() / math.log(p.shape[0] + eps)
-
-#     def p(self, temp):
-#         logits = self.term_logits * 0.001
-#         logits = logits / temp
-#         p = torch.sigmoid(logits)
-
-#         # print(p)
-#         entropy = self.term_entropy(p)
-
-#         sign_p = torch.sigmoid(self.sign_logits / temp) ## currently redundant w.r.t affine when temp is high (can be float then, do STE??)
-#         sign = 2 * sign_p - 1
-
-#         p = p * sign
-
-#         return p, entropy
-
-#     def channel_id(self):
-#         return torch.argmax(self.term_logits).item()
+    def forward(self, stack_in):
+        w = self.weights
+        if w.dtype != stack_in.dtype:
+            w = w.to(stack_in.dtype)
+        nsp = stack_in.dim() - 2
+        L = einsum_labels(1, taken="ko")        # the batch axis
+        S = einsum_labels(nsp, taken="ko" + L)
+        mixed = torch.einsum(f"ko{S},{L}k{S}->{L}o{S}", w, stack_in)
+        return mixed

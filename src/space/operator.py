@@ -12,7 +12,6 @@ from .util import *
 from .token import Token
 from .param import OpParamV3 as OpParam
 from .param.affine import *
-from .param.mag import MagCache
 from .report import OpReport
 
 @dataclass(eq=False)
@@ -35,8 +34,11 @@ class OpRep(nn.Module):
 
         self.n = len(self.tokens)
         ops = [tok() for tok in self.tokens] # default initialization
-        if self.token_id >= 0: 
-            ops[self.token_id] = self.token_init
+        # the token instance lives in the module registry (``nn.Module``
+        # claims ``token_init`` for itself), so read it from there
+        token_init = self._modules.get("token_init")
+        if self.token_id >= 0 and token_init is not None:
+            ops[self.token_id] = token_init
 
         self.ops = nn.ModuleList(ops)
 
@@ -46,25 +48,50 @@ class OpRep(nn.Module):
         # Nstack B CHW Op
         items = [op(stack, **kwargs) for i, op in enumerate(self.ops)]
         # print([i.shape for i in items])
-        # target_shape = torch.broadcast_shapes(*[t.shape for t in items])
-        # items = [t.broadcast_to(target_shape) for t in items]
-        # print(stack.shape, [i.shape for i in items])
+
+        # The terms carry the grid's shape, ``(B, C, *spatial)``.  A term
+        # that reads the fixed inputs (q, psi, ...) has one channel; a term
+        # that reads the stack has all of them.  The channel axis is the
+        # second one, right after the batch.
+        #
+        # A term of a 1D app has no channel axis at all -- it is
+        # ``(B, *spatial)`` -- so the channel slot is inserted for it.
+        nsp = len(self.spatial_shape)
+        items = [
+            t if t.dim() == nsp + 2 else t.unsqueeze(1)
+            for t in items
+        ]
+
+        # the terms may still disagree on the channel count, so the widest
+        # one sets the shape and the others are broadcast into it
+        target = torch.broadcast_shapes(*[t.shape for t in items])
+        items = [t.broadcast_to(target) for t in items]
 
         working_set = torch.stack(
             items,
             dim=-1,
         ) # B CHW, op
+
+        # pad the channel axis up to `chan` so the mux matrix always has
+        # matching in/out channels and one contraction covers every term
+        chan = self.chan
+        have = working_set.shape[1]
+        if have < chan:
+            reps = [1] * working_set.dim()
+            reps[1] = chan
+            working_set = working_set.repeat(*reps)
         return working_set
 
 
 class OpStack(nn.Module):
     def __init__(self, **kwargs):
-        self.affine = MuxAffine()
+        # the hidden width: `shape` is the grid [B, C, H, W]
+        self.chan = self.shape[1] if len(self.shape) >= 3 else 1
+        self.affine = MuxAffine(chan=self.chan)
         # self.affine = MuxAffineLN()
+        # self.ln = LN()
 
-
-        # the liveness of the channels, measured at every forward
-        self.cache = MagCache(spatial=getattr(self, 'SPATIAL', False))
+        self.noise = nn.Parameter(torch.randn(self.shape))
 
     def read(self, stack, depth):
         # stack depth, C, H, W
@@ -78,20 +105,15 @@ class OpStack(nn.Module):
 
     def process_stack(self, stack, **kwargs):
         # stack depth, CHW tensor, op
-        
+
         # if stack.dim() == 1: # not init
         #     stack = torch.ones((stack.shape[0], *working_set.shape[:-1]), device=stack.device, dtype=stack.dtype)
 
         working_set = self.working_set(stack, **kwargs)
 
-        memory = torch.stack(
-            [self.read(stack, i) for i in self.arity],
-            dim=-1,
-        ) # depth, CHW, op
+        # print(working_set.shape)
 
-        # print(working_set.shape, memory.shape)
-
-        return stack, working_set, memory
+        return stack, working_set
 
     def compute_arity(self, p):
         p = p.abs()
@@ -101,50 +123,99 @@ class OpStack(nn.Module):
     def stack(self, working_set, memory):
         return torch.cat([memory, working_set[None,...]], dim=0) # depth, BCHW
 
+    @staticmethod
+    def _align(p, out):
+        """Put the mux matrix and the terms in the same dtype.
+
+        ``einsum`` -- unlike ``*`` -- does not promote mixed dtypes, it
+        insists on a match.  The terms can be wider than the parameters
+        (the qg evaluator works in float64), so the matrix follows the
+        terms' dtype, which is also the dtype the result has to have.
+        """
+        if p.dtype != out.dtype:
+            p = p.to(out.dtype)
+        return p
+
+    @staticmethod
+    def _labels(count, taken=()):
+        """``count`` distinct einsum subscripts, skipping the taken ones."""
+        return einsum_labels(count, taken=taken)
+
+    def _mix(self, p, out):
+        """Mix a set of terms against the mux's weight matrix.
+
+        ``p``    the mux matrix, ``(n_terms, chan_out, chan_in)`` (plus the
+                 spatial axes for a spatial mux)
+        ``out``  the terms, ``(*lead, chan_in, *spatial, n_terms)``
+
+        The result is ``(*lead, chan_out, *spatial)``.  For ``chan == 1``
+        this is the linear combination of terms the machine has always done
+        -- the same contraction with a ``(n, 1, 1)`` matrix.
+
+        Everything is ``NCHW`` (the term axis trails), and einsum names the
+        axes wherever they lie -- so nothing has to be moved.
+        """
+        p = self._align(p, out)
+        nsp = len(self.spatial_shape)
+        nlead = out.dim() - 2 - nsp         # the leading axes
+        # distinct letters for every axis: t/k/o are the term and channel
+        # axes, the leading and spatial axes get letters of their own
+        L = self._labels(nlead, taken="tko")
+        S = self._labels(nsp, taken="tko" + L)
+        # the matrix is (t, o, k): the out-channel axis leads it, so the
+        # in-channel contraction happens inside einsum and the result is
+        # already (*lead, chan_out, *spatial)
+        if p.dim() == 3:
+            mixed = torch.einsum(f"tok,{L}k{S}t->{L}o{S}", p, out)
+        else:
+            mixed = torch.einsum(f"tok{S},{L}k{S}t->{L}o{S}", p, out)
+        return mixed
+
     def _STE_select(self, p, hp, out, hardness):
-        soft_item = torch.sum(p * out, dim=-1)
-        # soft_item = torch.sum(F.gumbel_softmax(p, hard=False) * torch.sign(p) * out, dim=-1)
-        hard_item = torch.sum(hp * out, dim=-1) # low temp, #out[...,torch.argmax(p, dim=0)]
+        """The straight-through mix: soft value, sharpened towards hard."""
+        soft_item = self._mix(p, out)
+        hard_item = self._mix(hp, out)
         next_item = soft_item + hardness * (hard_item - soft_item).detach()
         return next_item
 
     def forward(self, stack, temp=1.0, gate_temp=1.0, hardness=0.0, **kwargs):
 
         stack = self.preprocess(stack, hardness)
-        stack, working_set, memory = self.process_stack(stack, **kwargs) # read and process
+        stack, working_set = self.process_stack(stack, **kwargs) # read and process
 
-        self.cache.update(working_set) # cache activity
-        p, hp, term_entropy = self.p(temp)
-        a, gate_entropy = self.gate(gate_temp)
+        p, hp, term_entropy = self.p(working_set, temp)
 
         # print('PC', p, self.cache.magnitudes)
 
-        memory = self._STE_select(p, hp, memory, hardness) # select from memory
+        # working_set = self.ln(working_set)
+
         working_set = self._STE_select(p, hp, working_set, hardness) # select from working set
-        # arity = self.compute_arity(p)
+        # arity = self.compute_arity(p)    print(working_set.shape)
 
         working_set = self.affine(working_set, hardness) # linear layer
 
-        working_set = self.postprocess(working_set, hardness)
+        # noise = self.noise
+        # noise = (torch.randn_like(self.noise)) * noise
+        # working_set = working_set #+ (1 - hardness) * noise * temp
+        # term_entropy = term_entropy + (self.noise).pow(2).sum()
 
-        memory = self.apply_gate(a, memory, self.read(stack, 1))
-        working_set = self.apply_gate(a, working_set, stack[-1]) # passthrough gates
+        working_set = self.postprocess(working_set, hardness)
+        # the stack keeps its slots; the op's value goes on top
+        memory = self.read(stack, 1)
 
         stack = self.stack(working_set, memory) # write back to stack
 
+        gate_entropy = 0.0
         return stack, term_entropy, gate_entropy, p
 
     def report(self, temp=1.0, gate_temp=1.0):
         return OpReport.collect(
             index=-1,
             reports=[
-                self.channel_report(
-                    cache_mag=getattr(self, 'cache_mag', None),
-                    cache_mag_field=getattr(self, 'cache_mag_field', None),
-                    temp=temp,
-                ),
+                self.channel_report(temp=temp),
+                # self.ln.report(temp=temp),
                 self.affine.report(temp=temp),
-                self.gate_report(gate_temp),
+                # self.gate_report(gate_temp),
             ],
         )
 

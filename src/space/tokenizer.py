@@ -1,7 +1,7 @@
 import math
 import random
 from enum import IntEnum, auto
-from typing import Dict, List, Optional, Sequence, Tuple, Union, Callable
+from typing import Dict, List, Optional, Sequence, Tuple, Union, Callable, Any
 from dataclasses import dataclass
 
 import torch
@@ -27,9 +27,60 @@ from .util import *
 from .token import *
 from .operator import *
 from .report import render_op, render_gate, plot_stack
+from .plot import (
+    collect_weights,
+    plot_weight_matmul,
+    plot_weight_flow,
+    plot_weight_projection,
+)
 from .diagram import Diagram, render_diagram
+from .param import (
+    OpParamV3,
+    OpParamV4,
+)
+from .param.mux import ReadoutMux, SpatialReadoutMux
 
 from .opt.GNA import GradNormAdam
+
+
+# the read-out mux, by name: the config picks the type, so the read-out can
+# become a spatial (feature-learning) mux later without touching the code
+_READOUTS = {
+    "ternary": ReadoutMux,
+    "spatial": SpatialReadoutMux,
+}
+
+
+def _readout_mux(kind):
+    """The read-out mux class for a config name.
+
+    ``ternary`` is the plain signed-weight read-out; ``spatial`` is the
+    variant whose matrix varies over space.  The name is what the config
+    carries, so a different kind can be swapped in without changing the
+    call site.
+    """
+    return _READOUTS.get(str(kind).lower(), ReadoutMux)
+
+
+# the op's parameter set, by name: the config picks the mux, so the weights
+# can be spatial (2D weights over xy) without touching the code
+_PARAMS = {
+    "v3": OpParamV3,
+    "v4": OpParamV4,
+}
+
+
+def operator_bases(kind="v3"):
+    """The operator's bases for a config name.
+
+    The second base is the op's parameter set -- it carries the mux, so
+    it is what decides whether the weights are a plain matrix or a spatial
+    one.  The name comes from the config, the same way the read-out's
+    type does.
+    """
+    param = _PARAMS.get(str(kind).lower(), OpParamV3)
+    return [OpRep, param]
+
 
 class Vocab:
 
@@ -37,7 +88,7 @@ class Vocab:
         self,
         tokens: List[Token],
         seq_len: int = 64,
-        operator_bases = [OpRep, OpParam],
+        operator_bases = None,
         **kwargs,
     ):
         self.seq_len = seq_len
@@ -57,8 +108,34 @@ class Vocab:
 
         print([token.token for token in self.tokens])
         # self.pad_token_id = self.token_to_id["<unk>"]
-        self._Operator = Operator(operator_bases)
-        self.shape = kwargs['grid'] # B [CHW]
+        # The operator's bases carry the mux: the second one is the op's
+        # parameter set, and it is what makes the weights a matrix (and
+        # what makes them spatial).  The default is the plain ternary mux.
+        #
+        # ``_Operator`` is the built operator class the caller hands in;
+        # ``operator_bases`` is the same thing one level down, so either
+        # can choose the mux.
+        if operator_bases is None:
+            built = kwargs.get("_Operator")
+            if built is not None:
+                self._Operator = built
+            else:
+                operator_bases = [OpRep, OpParam]
+        if operator_bases is not None:
+            self._Operator = Operator(operator_bases)
+        # The grid carries the hidden width in its channel slot, so every
+        # app has the same layout: ``(B, chan, *spatial)``.  A grid that
+        # has no channel slot gets one; a grid that has one takes the
+        # config's ``chan``.
+        grid = tuple(kwargs['grid'])  # B [CHW]
+        chan = kwargs.get('chan', None)
+        self.had_channels = len(grid) >= 3
+        if not self.had_channels:
+            # no channel slot: insert one (a 1D grid is ``(B, W)``)
+            grid = (grid[0], 1 if chan is None else chan, *grid[1:])
+        else:
+            grid = (grid[0], grid[1] if chan is None else chan, *grid[2:])
+        self.shape = grid # B [CHW]
 
     def __len__(self):
         return len(self.tokens)
@@ -123,8 +200,20 @@ class Stack(nn.Module):
         )
 
         self.capacity = kwargs.get("capacity", 4)
+        # `chan` is the hidden width: the stack carries that many channels and
+        # the ops mix their terms through a matrix instead of a linear
+        # combination.  The vocab's grid already carries it (see Vocab).
+        self.chan = self.vocab.shape[1] if len(self.vocab.shape) >= 3 else 1
+        self.grid = tuple(self.vocab.shape)
+
         # self.stack = self.init_stack
-        self.register_buffer('stack', torch.ones((self.capacity, *self.vocab.shape)))
+        self.register_buffer('stack', torch.ones((self.capacity, *self.grid)))
+
+        # the read-out: a mux that mixes the stack's channels into the single
+        # output channel.  Its type is chosen from config, like the ops'.
+        self.readout = _readout_mux(kwargs.get("readout", "ternary"))(
+            chan=self.chan, grid=self.grid
+        )
 
         self.T0 = T0
         self.temp = nn.Parameter(torch.ones(self.vocab.seq_len))
@@ -146,8 +235,27 @@ class Stack(nn.Module):
     def reset_accum(self):
         self._term_entropy = torch.tensor(0.0)
 
+    def _lift_channels(self, stack):
+        """Bring a stack to the hidden width.
+
+        The stack carries ``chan`` channels, but an incoming value -- the
+        evaluator's field, say -- can have just one.  The channel axis is
+        lifted by repeating the value, the same way a term with a single
+        channel is lifted to the hidden width before the mux contracts it.
+        """
+        # the stack is the grid with a capacity axis in front, so the
+        # channel axis is the grid's channel axis, one further along
+        nsp = len(self.grid) - 2          # the spatial axes of the grid
+        axis = stack.dim() - nsp - 1      # the channel axis
+        if stack.shape[axis] == self.chan:
+            return stack
+        reps = [1] * stack.dim()
+        reps[axis] = self.chan
+        return stack.repeat(*reps)
+
     def forward(self, stack_in=None, _eval=False, **kwargs):
-        stack = stack_in or self.stack
+        stack = stack_in if stack_in is not None else self.stack
+        stack = self._lift_channels(stack)
         temp = self.T(self.temp, self.T0)
         gate_temp = self.T(self.gate_temp)
         mux_val = []
@@ -178,9 +286,12 @@ class Stack(nn.Module):
         # assign cached vars
         self._term_entropy = self._term_entropy + _entropy
 
-        return stack[-1] # last element
-        # out = stack[-1]
-        # return out
+        out = self.readout(stack[-1]) # last element, read out to one channel
+        # a 1D app has no channel slot of its own, so the read-out's single
+        # channel is squeezed away -- the output keeps the app's own shape
+        if not self.vocab.had_channels:
+            out = out.squeeze(1)
+        return out
 
     @torch.no_grad()
     def report(self, threshold = 0.05):
@@ -233,27 +344,119 @@ class Stack(nn.Module):
         """Plot the mux weights (and probabilities) of the whole stack."""
         return plot_stack(self.report(threshold=threshold), self.vocab.id_to_token.get, path=path)
 
-            
-    
+    @torch.no_grad()
+    def plot_weights(self, path = None, version = "matmul"):
+        """The whole stack's weights, drawn.
+
+        Three versions, all reading the same collected data:
+
+        ``"matmul"``  the stack runs right to left, each op drawn as one
+            matrix multiplication -- the terms on the left, summed in the
+            middle, the weights on the right.
+        ``"flow"``  the stack runs left to right in execution order, each
+            op drawn as a slab in depth.
+        ``"projection"``  the whole stack as one table: the terms run
+            down the page, the layers across it, and every cell is that
+            pair's channel matrix drawn as a matrix.
+
+        The counterpart of :meth:`plot_report`: that one draws a table of
+        per-op heatmaps, this one draws the entire stack as one map.
+        """
+        plotter = {
+            "matmul": plot_weight_matmul,
+            "flow": plot_weight_flow,
+            "projection": plot_weight_projection,
+        }[version]
+        return plotter(self.collected_weights(), path=path)
+
+    @torch.no_grad()
+    def collected_weights(self):
+        """The stack's weights, gathered for the weight plots.
+
+        Everything the plots need in one object: the ops' matrices, the
+        read-out's, and the constant ``1`` -- the affine's scale and
+        shift, which is one more term of every op's sum.
+        """
+        ops = [op.weight_tensor().cpu() for op in self.ops]
+        scales, offsets = [], []
+        for op in self.ops:
+            aff = getattr(op, "affine", None)
+            if aff is None:
+                scales.append(torch.ones(self.chan))
+                offsets.append(torch.zeros(self.chan))
+                continue
+            # the affine is per channel: both its scale and its shift carry
+            # one number per channel, and the shift is not collapsed to one
+            # -- the constant term's value differs across the channels.
+            scales.append(aff.affine_scale.detach().reshape(-1).cpu())
+            offsets.append(aff.affine_shift.detach().reshape(-1).cpu())
+        return collect_weights(
+            ops=ops,
+            scales=torch.stack(scales) if scales else torch.zeros(0),
+            offsets=torch.stack(offsets) if offsets else torch.zeros(0),
+            readout=self.readout.weight_tensor().cpu(),
+            names=[self.vocab.id_to_token.get(i, "t{}".format(i))
+                   for i in range(len(self.vocab))],
+        )
+
+    @torch.no_grad()
+    def weight_tensors(self) -> Dict[str, torch.Tensor]:
+        """The stack's weight matrices, as plain tensors.
+
+        One entry per op (``"op0"``, ``"op1"``, ...) holding that op's mux
+        matrix, plus ``"readout"`` for the read-out's.  The matrices are
+        ``(n_terms, chan_out, chan_in)`` -- plus the spatial axes for a
+        spatial mux -- so this is what gets checkpointed and plotted; the
+        read-out's is ``(chan, chan_out)``, since it mixes channels and
+        not terms.
+        """
+        out = {}
+        for i, op in enumerate(self.ops):
+            out[f"op{i}"] = op.weight_tensor().cpu()
+        out["readout"] = self.readout.weight_tensor().cpu()
+        return out
+
+    @torch.no_grad()
+    def weight_stack(self) -> Dict[str, torch.Tensor]:
+        """The stack's weights, collected into a single file's worth.
+
+        Two tensors:
+
+        ``ops``     every op's matrix stacked along a new leading axis --
+                     ``(n_ops, n_terms, chan_out, chan_in)``, plus the
+                     spatial axes for a spatial mux.  The ops all share the
+                     mux's shape, so they stack without any padding.
+        ``readout`` the read-out's own matrix, ``(chan, chan_out)``.  It is
+                     kept separate because it is not one of the layers: it
+                     flattens the whole stack into a single output.
+
+        The read-out is not stacked into the ops because its terms are the
+        stack's *channels*, not the vocabulary's terms -- it is a different
+        kind of matrix, and flattening it into the layer stack would lose
+        that.
+        """
+        ops = [op.weight_tensor().cpu() for op in self.ops]
+        return {
+            "ops": torch.stack(ops) if ops else torch.zeros(0),
+            "readout": self.readout.weight_tensor().cpu(),
+        }
+
     def _train(self, _eval, lr=1e-2, **kwargs):
+        """Train the stack.
+
+        Device/precision handling, metric logging, and artifact capture are
+        all provided by the ambient environment (e.g. a
+        ``with run_manager:`` block) — this method has no knowledge of them.
+        """
         opt = create_optimizer(self, torch.optim.Adam, lr)
-        # opt = create_optimizer(self, GradNormAdam, lr)
+
         for i in range(self._iter):
             opt.zero_grad()
 
             self.reset_accum()
             z_hat = _eval(self.forward)
 
-            # log schedule
-            # T_schedule = math.exp(-i/200)
-            # loss_temp = F.relu(self.T(self.temp) - T_schedule).pow(2.0).mean()
-            # loss_gate = F.relu(self.T(self.gate_temp) - T_schedule).pow(2.0).mean()
-
-            loss_target = _eval.metric(z_hat, _eval.target) # full-batch
-
-            # random subset
-            # mask = torch.randperm(z_hat.shape[0], device=z_hat.device)[:10]
-            # loss_target = _eval.metric(z_hat[mask], _eval.target[mask])
+            loss_target = _eval.metric(z_hat, _eval.target)  # full-batch
 
             loss_entropy = self._term_entropy
             loss_temp = self.T(self.temp).pow(2.0).mean()
@@ -261,197 +464,35 @@ class Stack(nn.Module):
 
             logger.debug(f"Loss target: {loss_target.item():.2e}, loss_entropy: {loss_entropy.item():.2e}, temp: {F.sigmoid(self.temp).mean().item():.2e}, loss gate: {loss_gate.item():.2e}")
 
-
-            # # loss = loss_target + 1e-4 * loss_temp 
-            # # loss = max(loss_target, loss_temp / 20)
-            # a = (loss_temp / 20) > loss_target
-            # b = 0.05 if a else 1e-4 
-            # c = 0 #1e-4
-            # loss = loss_target + b * loss_temp + c * loss_gate
-            # loss = max(loss_target, loss_entropy + 1e-1)
-            
-
-            # if (loss_target > 1e-3 and loss_entropy > 1e-2):
-            #     # not converged yet; don't optimize gate
-            #     self.gate_temp.requires_grad_(False)
-            # else:
-            #     self.gate_temp.requires_grad_(True)
-
-
-            ### default
-            # converged = (loss_target < 1e-6) or (i > (self._iter*0.5))
-
-            # b = 1e-1 if converged else 1e-4
-            # c = 1e-4 if converged else 0
-            # loss = loss_target + b * loss_entropy + c * loss_temp + 1e-4 * loss_gate
-
-            ### NEW
+            # NEW loss formulation
             converged = (loss_target < 1e-6)
-            b = 1e-1 if converged else 0
-            c = 1e-4 if converged else 0
+            b = 0 # 1 if converged else 0
+            c = 0 #1e-4 if converged else 0
             loss = loss_target + b * loss_entropy + c * loss_temp + 1e-4 * loss_gate
 
-
             loss.backward()
+
             opt.step()
 
-            if i % 100 == 0 or i==self._iter-1:
+            # Log metrics via RunManager
+            if (i % 100 == 0 or i == self._iter - 1):
                 z_hat_hard = _eval(self.forward, _eval=True)
                 loss_hard = _eval.metric(z_hat_hard, _eval.target)
-                losses = f"\n loss_final: {loss_hard.item():.2e}, loss_target: {loss_target.item():.2e}, loss_entropy: {loss_entropy.item():.2e}, loss_gate: {loss_gate.item():.2e}\nloss_relmse_soft: {(loss_target.item()/(torch.var(_eval.target) + 1e-14)):.2e}"
+
+                logger.info("", extra={
+                    "metrics": {
+                        "loss_target": loss_target.item(),
+                        "loss_hard": loss_hard.item(),
+                        "loss_relmse": (loss_hard.item() / (torch.var(_eval.target) + 1e-14)).item(),
+                        "loss_entropy": loss_entropy.item(),
+                        "loss_gate": loss_gate.item(),
+                        "temp_mean": F.sigmoid(self.temp).mean().item(),
+                    },
+                    "step": i,
+                })
+
+                losses = f"\nhard: loss_target: {loss_hard.item():.2e}, loss_relmse: {(loss_hard.item()/(torch.var(_eval.target) + 1e-14)):.2e}" \
+                + f"\nsoft: loss_target: {loss_target.item():.2e}, loss_relmse: {(loss_target.item()/(torch.var(_eval.target) + 1e-14)):.2e}" \
+                + f"\n      loss_entropy: {loss_entropy.item():.2e}, loss_gate: {loss_gate.item():.2e}"
                 logger.info(f"\nIteration {i}: {self.detokenize()} {losses}")
                 _eval.plot(z_hat_hard.detach(), z_hat.detach(), _eval.target, i)
-            
-
-        # #### diversity regularization
-        # flat_items = out.view(-1, out.shape[-1]).T
-        # norm_items = torch.norm(flat_items, dim=1, keepdim=True)
-        # flat_norm_items = flat_items / (norm_items + 1e-8)
-        # G = (flat_norm_items @ flat_norm_items.T)
-        # # loss_orth = 1e-2 * torch.norm(G - torch.eye(G.shape[0], device=G.device), p='fro')
-        # # loss_orth.backward(retain_graph=True)
-
-        # ##### Hook for natural gradient
-        # ## is too unstable, so not using
-
-        # # if logits.requires_grad:
-        # #       G = G.detach()
-        # #     def natl_grad_hook(grad):
-        # #         # return torch.linalg.lstsq(
-        # #         #     G + 1e-6 * torch.eye(G.shape[0], device=G.device), 
-        # #         #     grad
-        # #         # )[0]
-        # #         # ginv = torch.linalg.pinv(G + 1e-6 * torch.eye(G.shape[0], device=G.device))
-        # #         # return ginv @ grad
-
-        # #         # U,S,Vt = torch.linalg.svd(G)
-        # #         # threshold = 1e-2
-        # #         # inv_S = torch.where(S < threshold, 0.0, 1.0 / S)
-        # #         # return Vt.T @ torch.diag(inv_S) @ U.T @ grad
-
-        # #     self.weights.register_hook(natl_grad_hook)
-            
-
-        # #####
-
-
-
-###########
-# class Operator(nn.Module):
-#     def __init__(self, token_id, token_init, tokens: List):
-#         super().__init__()
-#         self.ops = nn.ModuleList(tokens)
-
-#         self.weights = nn.Parameter(0.01 * torch.rand(len(tokens)))
-#         self.weights.data[token_id] = 1.0
-        
-#     def forward(self, stack, temp=1.0, num_candidates=16, noise_std=0.5, **kwargs):
-#         # 1. Execute ops on current stack
-#         raw_items = [op(stack, **kwargs) for op in self.ops]
-
-#         # 2. Align candidate batch dim (dim 0) vs data batch dims (dim 1+)
-#         items = []
-#         for item in raw_items:
-#             if not isinstance(item, torch.Tensor):
-#                 item = torch.tensor(item)
-#             # If tensor is from eval data (e.g., shape (120,)), prepend candidate dim 0 -> (1, 120)
-#             if item.ndim > 0 and item.shape[0] != num_candidates:
-#                 item = item.unsqueeze(0)
-#             items.append(item)
-
-#         # 3. Broadcast across shapes -> e.g. (16, 120)
-#         target_shape = torch.broadcast_shapes(*[t.shape for t in items])
-#         out = torch.stack([t.broadcast_to(target_shape) for t in items], dim=-1)
-
-#         # 4. Langevin noisy weight sampling across B candidates
-#         logits = torch.clamp(self.weights, min=-10.0, max=10.0)
-#         logits = logits.unsqueeze(0).expand(num_candidates, -1) # (B, num_ops)
-#         if noise_std > 0 and self.training:
-#             logits = logits + torch.randn_like(logits) * noise_std
-
-#         # 5. Mask NaNs & compute Softmax probabilities
-#         has_nan = torch.stack([torch.isnan(t).any() for t in items])
-#         logits = logits.masked_fill(has_nan.unsqueeze(0), float('-inf'))
-
-#         safe_temp = max(float(temp), 0.01)
-#         probs = F.softmax(logits / safe_temp, dim=-1) # (B, num_ops)
-
-#         # Shape matching: (B, 1, ..., num_ops) to align with (*target_shape, num_ops)
-#         view_shape = [num_candidates] + [1] * (out.ndim - 2) + [len(self.ops)]
-#         probs_expanded = probs.view(*view_shape)
-
-#         next_item = torch.sum(probs_expanded * torch.nan_to_num(out, 0.0), dim=-1)
-#         return [*stack, next_item]
-
-#     def get_token(self):
-#         _id = torch.argmax(self.weights).item()
-#         _value = self.ops[_id].value if hasattr(self.ops[_id], 'value') else None
-#         return _id, _value
-
-
-# class Stack(nn.Module):
-#     def __init__(self, init_str: str, vocab: Vocab, **kwargs):
-#         super().__init__()
-#         self.vocab = vocab
-#         self.ops = nn.ModuleList(self.vocab.tokenize_str(init_str))
-#         self.max_depth = kwargs.get("max_depth", 12)
-
-#         self.temp = nn.Parameter(20 * torch.ones(self.vocab.seq_len))
-#         self.output_logits = nn.Parameter(torch.zeros(min(self.vocab.seq_len, self.max_depth)))
-#         self.output_logits.data[-1] = 1.0
-#         self.output_temp = 1.0
-
-#     def forward(self, stack_in=None, num_candidates=16, noise_std=0.5, **kwargs):
-#         # Shape (B, 1) so candidate dim 0 is explicit
-#         if stack_in is None:
-#             device = self.output_logits.device
-#             stack_in = [torch.zeros(num_candidates, 1, device=device)] * self.vocab.seq_len
-
-#         for i, op in enumerate(self.ops):
-#             stack_in = op(
-#                 stack_in, 
-#                 temp=self.temp[i], 
-#                 num_candidates=num_candidates, 
-#                 noise_std=noise_std, 
-#                 **kwargs
-#             )[-self.max_depth:]
-
-#         # Stack depth outputs: shape (B, N, depth)
-#         elems = torch.stack(stack_in[-self.vocab.seq_len:], dim=-1)
-#         attn_weights = F.softmax(self.output_logits / self.output_temp, dim=0)
-        
-#         # Output shape: (B, N)
-#         out = torch.sum(elems * attn_weights, dim=-1)
-#         return out
-
-#     def loss(self, z_hat, z_target, metric):
-#         # z_hat: (B, N), z_target: (N,) -> broadcasts to (B, N)
-#         loss_target = metric(z_hat, z_target).mean()
-#         loss_temp = (self.temp).pow(2.0).mean()
-#         return loss_target, loss_temp
-
-#     @torch.no_grad()
-#     def detokenize(self):
-#         tokens = []
-#         for op in self.ops:
-#             token_id, value = op.get_token()
-#             if token_id == self.vocab.scalar_token_id and value is not None:
-#                 tokens.append(f"{value.item():.4f}")
-#             else:
-#                 tokens.append(self.vocab.id_to_token[token_id])
-#         return " ".join(tokens).replace('<unk>', '').strip()
-
-#     def _train(self, _eval, num_candidates=16, noise_std=.5):
-#         opt = torch.optim.Adam(self.parameters(), lr=1e-1)
-#         for i in range(1000):
-#             opt.zero_grad()
-            
-#             z_hat = _eval(lambda **kw: self.forward(num_candidates=num_candidates, noise_std=noise_std, **kw))
-#             loss_target, loss_temp = self.loss(z_hat, _eval.target, _eval.metric)
-            
-#             loss = loss_target + 1e-4 * loss_temp 
-#             loss.backward()
-#             opt.step()
-
-#             if i % 100 == 0:
-#                 print(f"Step {i} | Loss: {loss_target.item():.4f} | Program: {self.detokenize()}")

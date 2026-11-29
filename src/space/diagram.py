@@ -25,6 +25,9 @@ class OpNode:
     # (name, mean, std) per channel -- std is 0 for a 1D mux, and the spread
     # of the field for a spatial one
     channels: List[Tuple[str, float, float]] = field(default_factory=list)
+    # the channel pairs of the mux's matrix: (in, out) for every column.
+    # empty when the mux is a single channel (nothing to pair)
+    channel_pairs: List[Tuple[int, int]] = field(default_factory=list)
 
 
 @dataclass
@@ -46,19 +49,41 @@ class Diagram:
                 nodes.append(OpNode(index=r.index, token=".", arity=0, weight=0.0, skip=r.skip))
                 continue
 
-            # a 1D mux has one weight per channel; a spatial one has a whole
-            # field, which the terminal summarises as mean +- std
+            # a mux's weight is a matrix -- terms x (out, in) channels, plus
+            # the spatial axes for a spatial mux.  Each (out, in) column is
+            # a channel pair, and the terminal shows one row per pair so
+            # the matrix's structure survives.
             w = op.weights.detach().to(torch.float32)
-            w = w.reshape(w.shape[0], -1)  # (K, cells)
-            means = w.mean(dim=1).cpu().tolist()
-            stds = w.std(dim=1, unbiased=False).cpu().tolist()
+            chan_out = w.shape[1] if w.dim() > 2 else 1
+            chan_in = w.shape[2] if w.dim() > 2 else 1
+            # (K, chan_out, chan_in, *spatial) -> (K, pairs, *spatial): the
+            # channel axes fold together and the spatial axes stay put
+            w = w.reshape(w.shape[0], chan_out * chan_in, *w.shape[3:])
+            n_pairs = w.shape[1]
+            if w.dim() > 2:
+                # a spatial mux: each (term, pair) carries a field, and the
+                # terminal shows that field's mean and spread
+                spatial_axes = tuple(range(2, w.dim()))
+                means = w.mean(dim=spatial_axes).cpu().tolist()      # (K, pairs)
+                stds = w.std(dim=spatial_axes, unbiased=False).cpu().tolist()
+            else:
+                means = w.cpu().tolist()                  # (K, pairs)
+                stds = [[0.0] * n_pairs for _ in range(w.shape[0])]
 
-            channels = [
-                (name_fn(int(tok)), mean, std)
-                for tok, mean, std in zip(op.ids, means, stds)
-            ]
-            best = max(range(len(means)), key=lambda i: abs(means[i]))
-            tok = op.ids[best]
+            # the rows of the table: one per (term, channel pair)
+            channels = []
+            for row_i, tok in enumerate(op.ids):
+                term = name_fn(int(tok))
+                for pair_i in range(n_pairs):
+                    c_out = pair_i // chan_in
+                    c_in = pair_i % chan_in
+                    label = f"{term}[{c_in}->{c_out}]" if n_pairs > 1 else term
+                    channels.append((label, means[row_i][pair_i], stds[row_i][pair_i]))
+
+            # the op's own token is the term with the largest weight
+            best_row = max(range(len(means)), key=lambda i: max(abs(v) for v in means[i]))
+            tok = op.ids[best_row]
+            best_pair = max(range(n_pairs), key=lambda p: abs(means[best_row][p]))
 
             # two rows that are not tokens, added after the best channel is
             # picked so they can never be mistaken for one of the op's terms:
@@ -67,16 +92,17 @@ class Diagram:
             #   "skip"  how much of the previous value the gate passes through
             offset = 0.0 if op.offset is None else float(torch.as_tensor(op.offset).float().mean())
             channels.append(("1", offset, 0.0))
-            channels.append(("skip", r.skip, 0.0))
+            # channels.append(("skip", r.skip, 0.0))
 
             nodes.append(
                 OpNode(
                     index=r.index,
                     token=name_fn(int(tok)),
                     arity=arities[tok] if tok < len(arities) else 1,
-                    weight=abs(means[best]),
+                    weight=abs(means[best_row][best_pair]),
                     skip=r.skip,
                     channels=channels,
+                    channel_pairs=[(p // chan_in, p % chan_in) for p in range(n_pairs)],
                 )
             )
         return Diagram(nodes=nodes, capacity=capacity)
@@ -95,9 +121,12 @@ def render_diagram(diag: Diagram, width: int = 14, threshold: float = 0.05, colo
     for node in diag.nodes:
         if node.token == ".":
             continue
-        if node.token not in seen:
-            seen.add(node.token)
-            var_names.append(node.token)
+        # the op's own token is only a row of its own when the channel
+        # labels do not already carry it (they do once the mux is a matrix)
+        if not any(tok.startswith(node.token + "[") for tok, _, _ in node.channels):
+            if node.token not in seen:
+                seen.add(node.token)
+                var_names.append(node.token)
         for tok, _, _ in node.channels:
             if tok not in seen:
                 seen.add(tok)
