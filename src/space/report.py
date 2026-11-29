@@ -30,8 +30,9 @@ axis and whose REMAINING axes are spatial:
     (K, H, W)   one value per channel per cell              (a 2D mux)
 
 A mux that mixes channels carries a matrix instead: ``(K, chan_out,
-chan_in, *spatial)`` -- outputs first, inputs second, the way a linear
-layer's weight reads.
+chan_in, *spatial)`` -- term (K) first, then out/in channels.  The mux
+stores its matrix term-last (``(C_out, C_in, K)``) and transposes it once,
+in ``channel_report``, so the report is always term-first.
 
 Nothing in the rendering or plotting code needs to know which case it is
 looking at: text rendering collapses a spatial field to mean +- std, the

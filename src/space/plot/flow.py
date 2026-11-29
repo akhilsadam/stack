@@ -52,7 +52,7 @@ def plot_weight_flow(
     cmap = draw.cmap
 
     w = stack.ops
-    n_ops, n_terms_p, chan_out, chan_in = w.shape
+    n_ops, chan_out, chan_in, n_terms_p = w.shape
     labels = stack.labels()
 
     const_w = stack.const_weights()
@@ -113,7 +113,7 @@ def plot_weight_flow(
             by = depth * t
             for c in range(chan_out):
                 for k in range(chan_in):
-                    v = float(w[o, t, c, k])
+                    v = float(w[o, c, k, t])
                     # the face is one cell per (term, out-channel); the
                     # in-channel splits the cell's width, because the mix
                     # sums over the in-channels

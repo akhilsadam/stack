@@ -43,9 +43,9 @@ def plot_weight_projection(
     matrix*: the output channels run **down** the cell and the input
     channels run **across** it.
 
-    The collected weight tensor is ``(n_ops, n_terms, chan_out, chan_in)``;
-    the table is that tensor read the other way round, so the figure is
-    the projection ``(term, chan_out, chan_in, op)``.
+    The collected weight tensor is ``(n_ops, C_out, C_in, n_terms)``; cell
+    ``(row, col)`` draws ``w[col, :, :, row]`` -- out-channels down,
+    in-channels across.
 
     The constant is the odd one out: it has no input channel, and its
     weight and value belong to the *layer* rather than to a term -- every
@@ -56,8 +56,8 @@ def plot_weight_projection(
     The **read-out** is the last column of the table.  It is not a layer:
     it does not mix the vocabulary's terms, but the stack's *channels* --
     so it gets ONE cell that spans the table's rows, holding the whole
-    read-out matrix (the output channels down it, the stack's channels
-    across it), and it carries its own channel names.  It has no affine
+    read-out matrix ``(C_out, C_in)`` -- out-channels down, stack channels
+    across -- with the channel names across the top.  It has no affine
     either, so the constant's row stops before it.
 
     A *spatial* mux's weights vary from place to place, so a cell there
@@ -74,7 +74,7 @@ def plot_weight_projection(
     from matplotlib.gridspec import GridSpec
 
     w = stack.ops
-    n_ops, n_terms_p, chan_out, chan_in = w.shape
+    n_ops, chan_out, chan_in, n_terms_p = w.shape
     labels = stack.labels()
 
     # the constant: its weight is the affine's scale and its value is the
@@ -82,8 +82,8 @@ def plot_weight_projection(
     const_w = stack.const_weights()
     const_v = stack.const_values()
 
-    # the scale multiplies the out-channel axis, which comes second
-    w = w * const_w[:, None, :, None]
+    # the scale multiplies the out-channel axis (axis 1 of L C_out C_in n)
+    w = w * const_w[:, :, None, None]
 
     # the read-out: the stack's channels mixed into the output channel(s).
     # Its terms are the *channels*, not the vocabulary's terms, so it is
@@ -91,11 +91,10 @@ def plot_weight_projection(
     ro = stack.readout
     ro_spatial = ()
     if ro.dim() > 2:
-        # a spatial read-out keeps its spatial axes; they are averaged
-        # away, because a cell can only hold one number for them
+        # a spatial read-out averages its spatial axes: one number per cell
         ro_spatial = tuple(int(s) for s in ro.shape[2:])
         ro = ro.reshape(ro.shape[0], ro.shape[1], -1).mean(dim=-1)
-    n_chan, ro_out = ro.shape
+    ro_out, n_chan = ro.shape
 
     # everything that is drawn shares one color scale
     allv = torch.cat([w.reshape(-1), const_w.reshape(-1), ro.reshape(-1)])
@@ -151,8 +150,8 @@ def plot_weight_projection(
             ax.set_axis_off()
             ax.set_xlim(0, 1)
             ax.set_ylim(0, 1)
-            # W[op, term, out, in] -- read as a matrix, the inputs across
-            draw_matrix_cell(ax, w[col_i, row_i], scale)
+            # W[op, out, in, term] -> cell matrix (out down, in across)
+            draw_matrix_cell(ax, w[col_i, :, :, row_i], scale)
             row.append(ax)
         cells.append(row)
 
@@ -163,7 +162,7 @@ def plot_weight_projection(
     ro_ax.set_axis_off()
     ro_ax.set_xlim(0, 1)
     ro_ax.set_ylim(0, 1)
-    draw_matrix_cell(ro_ax, ro.t().contiguous(), scale)
+    draw_matrix_cell(ro_ax, ro.contiguous(), scale)
 
     # the constant's row: the affine's scale, one weight per out-channel.
     # It has no input channel, so it is a row of values rather than a

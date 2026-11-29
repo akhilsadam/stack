@@ -48,7 +48,7 @@ def plot_weight_matmul(
     cmap = draw.cmap
     
     w = stack.ops
-    n_ops, n_terms_p, chan_out, chan_in = w.shape
+    n_ops, chan_out, chan_in, n_terms_p = w.shape
     labels = stack.labels()
 
     # the constant's weight is the affine's scale, one per out-channel
@@ -63,7 +63,7 @@ def plot_weight_matmul(
     # the drawing does not depend on the figure's size.
     #
     #     | term names | values |  ||  |  weights  |
-    #     |  (rotated) | (chan) |  ||  | (term x chan_out x chan_in) |
+    #     |  (rotated) | (chan) |  ||  | (C_out x C_in per term) |
     #
     # The term axis runs *down* inside each layer, which is what makes the
     # sum read downwards; the layers sit side by side because the
@@ -169,17 +169,15 @@ def plot_weight_matmul(
         )
 
         # -- the output layer: the weights ------------------------------
-        # the terms run down, the channels across: one little matrix per
-        # term, the out-channels down and the in-channels across
+        # one little matrix per term: C_out rows, C_in columns
         x_wgt = x_spc + spacer_w
         for t in range(n_terms_p):
             y = term_h * (t + 0.5)
-            # one little matrix per term: chan_out rows, chan_in columns
             cell_h = term_h * 0.80 / chan_out
             cell_w = wgt_w * 0.88
             for c in range(chan_out):
                 for k in range(chan_in):
-                    v = float(w[o, t, c, k])
+                    v = float(w[o, c, k, t])
                     cx = x_wgt + wgt_w * k
                     cy = y - term_h * 0.40 + cell_h * c
                     ax.add_patch(Rectangle(
@@ -277,8 +275,5 @@ def _term_values(stack: WeightStack, o: int):
     per in-channel.  That is what the input layer shows.
     """
     w = stack.ops
-    n_terms_p, chan_in = w.shape[1], w.shape[3]
-    # the weight each term carries, per in-channel, is the mux matrix
-    # contracted with the term: for the picture we show the row's
-    # magnitude, which is what the mix is making of the term.
-    return w[o, :n_terms_p].sum(dim=1)
+    # w[o] is (C_out, C_in, n_terms); sum over C_out -> (C_in, n_terms) -> (n_terms, C_in)
+    return w[o].sum(dim=0).t().contiguous()

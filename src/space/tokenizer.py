@@ -401,15 +401,8 @@ class Stack(nn.Module):
 
     @torch.no_grad()
     def weight_tensors(self) -> Dict[str, torch.Tensor]:
-        """The stack's weight matrices, as plain tensors.
-
-        One entry per op (``"op0"``, ``"op1"``, ...) holding that op's mux
-        matrix, plus ``"readout"`` for the read-out's.  The matrices are
-        ``(n_terms, chan_out, chan_in)`` -- plus the spatial axes for a
-        spatial mux -- so this is what gets checkpointed and plotted; the
-        read-out's is ``(chan, chan_out)``, since it mixes channels and
-        not terms.
-        """
+        """Per-op matrices ``(C_out, C_in, n_terms)`` (``+ *spatial``), plus
+        ``"readout"`` ``(C_out, C_in)`` -- the read-out mixes channels, not terms."""
         out = {}
         for i, op in enumerate(self.ops):
             out[f"op{i}"] = op.weight_tensor().cpu()
@@ -418,22 +411,12 @@ class Stack(nn.Module):
 
     @torch.no_grad()
     def weight_stack(self) -> Dict[str, torch.Tensor]:
-        """The stack's weights, collected into a single file's worth.
+        """The stack's weights as two tensors.
 
-        Two tensors:
-
-        ``ops``     every op's matrix stacked along a new leading axis --
-                     ``(n_ops, n_terms, chan_out, chan_in)``, plus the
-                     spatial axes for a spatial mux.  The ops all share the
-                     mux's shape, so they stack without any padding.
-        ``readout`` the read-out's own matrix, ``(chan, chan_out)``.  It is
-                     kept separate because it is not one of the layers: it
-                     flattens the whole stack into a single output.
-
-        The read-out is not stacked into the ops because its terms are the
-        stack's *channels*, not the vocabulary's terms -- it is a different
-        kind of matrix, and flattening it into the layer stack would lose
-        that.
+        ``ops``     ``(n_ops, C_out, C_in, n_terms)`` -- "L C_out C_in", terms
+                     trailing (``+ *spatial`` for a spatial mux).
+        ``readout`` ``(C_out, C_in)`` -- kept separate: it mixes the stack's
+                     channels, not the vocabulary's terms.
         """
         ops = [op.weight_tensor().cpu() for op in self.ops]
         return {

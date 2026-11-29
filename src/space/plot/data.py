@@ -2,12 +2,11 @@
 
 One op computes, per batch element and pixel::
 
-    out[o] = sum_k sum_t  W[t, o, k] * term[t, k]   +   scale[o] * offset
+    out[o] = sum_k sum_t  W[o, k, t] * term[t, k]   +   scale[o] * offset
 
-``t`` is the *term* axis -- the vocabulary -- ``o`` the out-channel and
-``k`` the in-channel.  The matrix is laid out **outputs first, inputs
-second**, the way a linear layer's weight reads, so nothing has to be
-permuted to use it.
+``t`` is the *term* axis (the vocabulary, trailing), ``o`` the out-channel,
+``k`` the in-channel.  The matrix is ``(C_out, C_in, n_terms)`` -- outputs
+first, inputs second, terms last, matching the terms' own trailing axis.
 
 The constant ``1`` is the affine: its *value* is the affine's shift and its
 *weight* is the affine's scale, so it joins the same sum as everything else.
@@ -30,19 +29,18 @@ __all__ = ["WeightStack", "collect_weights"]
 class WeightStack:
     """Everything the weight plots need, in one place.
 
-    ``ops``      ``(n_ops, n_terms, chan_out, chan_in)`` -- every op's mux
-                 matrix, one row per vocabulary term.  A spatial mux's
-                 matrix carries its spatial axes after the channels; those
-                 are averaged away at collection time (see
-                 :func:`collect_weights`), so ``ops`` is always 4-D here.
+    ``ops``      ``(n_ops, C_out, C_in, n_terms)`` -- every op's mux matrix,
+                 terms trailing.  A spatial mux's spatial axes are averaged
+                 away at collection time, so ``ops`` is always 4-D here.
     ``scales``   ``(n_ops, chan_out)`` -- the affine's scale, the constant
                  term's weight.
     ``offsets``  ``(n_ops, chan_out)`` -- the affine's shift, the constant
                  term's value.  The affine is per channel, so this is per
                  channel too -- one shift per output channel.
-    ``readout``  ``(chan, chan_out)`` -- the read-out's own matrix.  It is
-                 kept apart because its terms are the stack's *channels*,
-                 not the vocabulary's terms.
+    ``readout``  ``(C_out, C_in)`` -- the read-out's own matrix (raw: a
+                 spatial read-out keeps its spatial axes; the plot averages
+                 them).  It is kept apart because it mixes the stack's
+                 *channels*, not terms.
     ``names``    the vocabulary, in term order.
     ``spatial``  the spatial axes the mux's weights varied over, empty for
                  a plain mux.  When it is not empty, ``ops`` holds the
@@ -65,15 +63,15 @@ class WeightStack:
     @property
     def n_terms(self) -> int:
         """The number of vocabulary terms (the constant is not counted)."""
-        return int(self.ops.shape[1])
-
-    @property
-    def chan_in(self) -> int:
         return int(self.ops.shape[3])
 
     @property
-    def chan_out(self) -> int:
+    def chan_in(self) -> int:
         return int(self.ops.shape[2])
+
+    @property
+    def chan_out(self) -> int:
+        return int(self.ops.shape[1])
 
     @property
     def is_spatial(self) -> bool:
@@ -106,8 +104,8 @@ def collect_weights(
 ) -> WeightStack:
     """Gather the stack's weights into one :class:`WeightStack`.
 
-    ``ops`` is a sequence of per-op matrices, each ``(n_terms, chan_out,
-    chan_in)`` (plus the spatial axes for a spatial mux).  ``scales`` is
+    ``ops`` is a sequence of per-op matrices, each ``(C_out, C_in, n_terms)``
+    (plus the spatial axes for a spatial mux).  ``scales`` is
     the affine's scale, ``(n_ops, chan_out)``, and ``offsets`` its shift,
     ``(n_ops, chan_out)`` -- between them they are the constant term, and
     both are per channel, because that is what the affine holds.
