@@ -169,12 +169,10 @@ def plot_weight_matmul(
         )
 
         # -- the output layer: the weights ------------------------------
-        # the terms run down, the channels across: one little matrix per
-        # term, the out-channels down and the in-channels across
+        # one little matrix per term: C_out rows, C_in columns
         x_wgt = x_spc + spacer_w
         for t in range(n_terms_p):
             y = term_h * (t + 0.5)
-            # one little matrix per term: C_out rows, C_in columns
             cell_h = term_h * 0.80 / chan_out
             cell_w = wgt_w * 0.88
             for c in range(chan_out):
@@ -277,5 +275,5 @@ def _term_values(stack: WeightStack, o: int):
     per in-channel.  That is what the input layer shows.
     """
     w = stack.ops
-    # w[o] is (C_out, C_in, n_terms); sum over C_out, then (n_terms, C_in)
+    # w[o] is (C_out, C_in, n_terms); sum over C_out -> (C_in, n_terms) -> (n_terms, C_in)
     return w[o].sum(dim=0).t().contiguous()

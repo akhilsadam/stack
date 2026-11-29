@@ -45,35 +45,23 @@ class OpRep(nn.Module):
         # implicit representation if needed
 
     def working_set(self, stack, **kwargs):
-        # Nstack B CHW Op
         items = [op(stack, **kwargs) for i, op in enumerate(self.ops)]
-        # print([i.shape for i in items])
 
-        # The terms carry the grid's shape, ``(B, C, *spatial)``.  A term
-        # that reads the fixed inputs (q, psi, ...) has one channel; a term
-        # that reads the stack has all of them.  The channel axis is the
-        # second one, right after the batch.
-        #
-        # A term of a 1D app has no channel axis at all -- it is
-        # ``(B, *spatial)`` -- so the channel slot is inserted for it.
+        # each term -> (B, C, *spatial): a 1D app's term gets a channel slot
         nsp = len(self.spatial_shape)
         items = [
             t if t.dim() == nsp + 2 else t.unsqueeze(1)
             for t in items
         ]
 
-        # the terms may still disagree on the channel count, so the widest
-        # one sets the shape and the others are broadcast into it
+        # broadcast every term to the widest channel count
         target = torch.broadcast_shapes(*[t.shape for t in items])
         items = [t.broadcast_to(target) for t in items]
 
-        working_set = torch.stack(
-            items,
-            dim=-1,
-        ) # B CHW, op
+        # stack -> (B, C, *spatial, n_terms): the term axis trails
+        working_set = torch.stack(items, dim=-1)
 
-        # pad the channel axis up to `chan` so the mux matrix always has
-        # matching in/out channels and one contraction covers every term
+        # pad channels up to `chan` so one contraction covers every term
         chan = self.chan
         have = working_set.shape[1]
         if have < chan:
@@ -125,51 +113,32 @@ class OpStack(nn.Module):
 
     @staticmethod
     def _align(p, out):
-        """Put the mux matrix and the terms in the same dtype.
-
-        ``einsum`` -- unlike ``*`` -- does not promote mixed dtypes, it
-        insists on a match.  The terms can be wider than the parameters
-        (the qg evaluator works in float64), so the matrix follows the
-        terms' dtype, which is also the dtype the result has to have.
-        """
+        # einsum does not promote mixed dtypes: the matrix follows the terms
         if p.dtype != out.dtype:
             p = p.to(out.dtype)
         return p
 
     @staticmethod
     def _labels(count, taken=()):
-        """``count`` distinct einsum subscripts, skipping the taken ones."""
         return einsum_labels(count, taken=taken)
 
     def _mix(self, p, out):
-        """Mix a set of terms against the mux's weight matrix.
+        """Contract the mux matrix with the terms.
 
-        ``p``    the mux matrix, ``(n_terms, chan_out, chan_in)`` (plus the
-                 spatial axes for a spatial mux)
-        ``out``  the terms, ``(*lead, chan_in, *spatial, n_terms)``
+        ``p``    ``(C_out, C_in, n_terms)`` (``+ *spatial`` for a spatial mux)
+        ``out``  the terms, ``(*lead, C_in, *spatial, n_terms)``
+        result   ``(*lead, C_out, *spatial)``
 
-        The result is ``(*lead, chan_out, *spatial)``.  For ``chan == 1``
-        this is the linear combination of terms the machine has always done
-        -- the same contraction with a ``(n, 1, 1)`` matrix.
-
-        Everything is ``NCHW`` (the term axis trails), and einsum names the
-        axes wherever they lie -- so nothing has to be moved.
+        Both carry the term axis last, so one einsum covers every case.
         """
         p = self._align(p, out)
         nsp = len(self.spatial_shape)
-        nlead = out.dim() - 2 - nsp         # the leading axes
-        # distinct letters for every axis: t/k/o are the term and channel
-        # axes, the leading and spatial axes get letters of their own
+        nlead = out.dim() - 2 - nsp
         L = self._labels(nlead, taken="tko")
         S = self._labels(nsp, taken="tko" + L)
-        # the matrix is (t, o, k): the out-channel axis leads it, so the
-        # in-channel contraction happens inside einsum and the result is
-        # already (*lead, chan_out, *spatial)
-        if p.dim() == 3:
-            mixed = torch.einsum(f"tok,{L}k{S}t->{L}o{S}", p, out)
-        else:
-            mixed = torch.einsum(f"tok{S},{L}k{S}t->{L}o{S}", p, out)
-        return mixed
+        # the matrix carries the spatial axes only when the mux is spatial
+        W = "okt" + (S if p.dim() > 3 else "")
+        return torch.einsum(f"{W},{L}k{S}t->{L}o{S}", p, out)
 
     def _STE_select(self, p, hp, out, hardness):
         """The straight-through mix: soft value, sharpened towards hard."""

@@ -401,15 +401,8 @@ class Stack(nn.Module):
 
     @torch.no_grad()
     def weight_tensors(self) -> Dict[str, torch.Tensor]:
-        """The stack's weight matrices, as plain tensors.
-
-        One entry per op (``"op0"``, ``"op1"``, ...) holding that op's mux
-        matrix, plus ``"readout"`` for the read-out's.  The matrices are
-        ``(n_terms, chan_out, chan_in)`` -- plus the spatial axes for a
-        spatial mux -- so this is what gets checkpointed and plotted; the
-        read-out's is ``(chan, chan_out)``, since it mixes channels and
-        not terms.
-        """
+        """Per-op matrices ``(C_out, C_in, n_terms)`` (``+ *spatial``), plus
+        ``"readout"`` ``(C_out, C_in)`` -- the read-out mixes channels, not terms."""
         out = {}
         for i, op in enumerate(self.ops):
             out[f"op{i}"] = op.weight_tensor().cpu()

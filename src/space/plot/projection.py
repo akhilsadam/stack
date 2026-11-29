@@ -44,8 +44,8 @@ def plot_weight_projection(
     channels run **across** it.
 
     The collected weight tensor is ``(n_ops, C_out, C_in, n_terms)``; cell
-    ``(row, col)`` draws ``w[col, :, :, row]`` -- out-channels down, in-channels
-    across.
+    ``(row, col)`` draws ``w[col, :, :, row]`` -- out-channels down,
+    in-channels across.
 
     The constant is the odd one out: it has no input channel, and its
     weight and value belong to the *layer* rather than to a term -- every
@@ -82,7 +82,7 @@ def plot_weight_projection(
     const_w = stack.const_weights()
     const_v = stack.const_values()
 
-    # the scale multiplies the out-channel axis, which comes second
+    # the scale multiplies the out-channel axis (axis 1 of L C_out C_in n)
     w = w * const_w[:, :, None, None]
 
     # the read-out: the stack's channels mixed into the output channel(s).

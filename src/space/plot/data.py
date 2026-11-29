@@ -37,8 +37,10 @@ class WeightStack:
     ``offsets``  ``(n_ops, chan_out)`` -- the affine's shift, the constant
                  term's value.  The affine is per channel, so this is per
                  channel too -- one shift per output channel.
-    ``readout``  ``(C_out, C_in)`` -- the read-out's own matrix.  It is kept
-                 apart because it mixes the stack's *channels*, not terms.
+    ``readout``  ``(C_out, C_in)`` -- the read-out's own matrix (raw: a
+                 spatial read-out keeps its spatial axes; the plot (may) average
+                 them).  It is kept apart because it mixes the stack's
+                 *channels*, not terms.
     ``names``    the vocabulary, in term order.
     ``spatial``  the spatial axes the mux's weights varied over, empty for
                  a plain mux.  When it is not empty, ``ops`` holds the
