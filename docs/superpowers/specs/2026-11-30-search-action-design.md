@@ -18,7 +18,7 @@ Here, **action** refers to least action: solver trajectories are constructed fro
 
 A trajectory of `eval_steps` transitions contains `eval_steps + 1` frames, including its initial state. `eval_rate` selects frames `0::eval_rate` on the time axis; `eval_rate=1` includes every frame. `eval_steps` and `eval_rate` must be positive integers.
 
-The target and the closed BPTT rollout start from the same clean state. `F.mse_loss` averages all sampled batch, time, channel, and spatial entries. Rollout plotting continues to show the final frame only; one-step flow-training plots use their aligned transition pair.
+The target and the closed BPTT rollout start from the same clean state. `F.mse_loss` averages all sampled batch, time, channel, and spatial entries. Rollout plotting continues to show the final frame only.
 
 This fixes a present API mismatch: `QG.nn_step` returns only its final frame. The adapter calls `QG.step` directly instead of assuming `nn_step` produces a sequence. No changes to the QG repository are required.
 
@@ -34,7 +34,7 @@ An action is constructed with a black-box transition adapter, `steps`, and `rate
 
 ## Flow Matching
 
-Flow mode trains the existing closure's residual correction, not a new latent dynamics model. Clean DNS transitions provide `(q_n, q_{n+1})`. With `tau = dt / steps`, the target increment is `d = q_{n+1} - q_n`.
+Flow mode trains the existing closure's residual correction, not a new latent dynamics model. Clean DNS transitions provide `(q_n, q_{n+1})`. The target increment is `d = q_{n+1} - q_n`.
 
 Sample transition indices without replacement, capped by a configurable `batch` count. All selected transitions form one minibatch, avoiding a Python loop over states. Before selection, compute the closed solver's full rollout from the same initial state without gradients. Select the noisy state `r_n` at the **same trajectory time** as the clean state `q_n`. Sample `alpha ~ Uniform[0,1]` and construct:
 
@@ -44,15 +44,17 @@ Never interpolate between `q_n` and `q_{n+1}`: the two endpoints of the mixture 
 
 The clean DNS transition always supplies the supervision target. Mixing perturbs the input state, not the target time and not the target endpoint. The target remains `d = q_{n+1} - q_n`; there is no target velocity derived from the noisy rollout.
 
-The adapter exposes `residual(q)`: it resets the closed integrator, applies the closure at `q`, converts that physical correction to spectral form, dealiases it, and runs the base QG explicit source through a fresh AB/Euler history. The returned physical residual is the differentiable Euler increment `(q_closed - q_base)`. This is closure supervision, not total-solver-velocity supervision. The base explicit source is evaluated without gradients; only the closure correction requires gradients. No implicit operator is needed for this action.
+The adapter exposes `residual(q)`: it resets the closed integrator, applies one closed and one base QG transition from `q`, and returns their physical increment difference `q_closed - q_base`. This exactly isolates the closure contribution including the solver's first-step implicit response, at the cost of one additional base transition. The base transition is detached. No implicit operator needs to be inverted by generic actions; the QG adapter reuses its solver directly. This is a one-step residual objective, not a claim about later multistep history.
+
+`tau` is the adapter's transition `dt` (the evaluator's configured `dt`), not `dt / steps`. The clean DNS increments come from transitions of that same duration.
 
 The flow loss is `MSE(v, d/tau)`, where `v` is the residual from the same-time mixed state. Teacher forcing requires an integrator reset before each transition, since the QG multistep cache must not consume unrelated states as consecutive history.
 
-For the existing trainer contract, the evaluator returns a `Prediction` dataclass with `tensor` for visualization and `loss` for optimization. `Prediction.detach()` returns its detached tensor. `Evaluator.metric(prediction, target)` returns `prediction.loss` when present, otherwise MSE; `Evaluator.plot` uses `prediction.tensor` when present. Logging uses the flow objective as `loss_target`; it does not relabel that objective as one-step state MSE. The real prediction is the residual computed at the mixed state; `tensor` is a one-step inference trajectory for visualization, not a disguised loss carrier tensor. No tensor subclass or hidden tensor attribute is used.
+For the existing trainer contract, the evaluator wraps the flow action's scalar loss in a `Prediction` dataclass. `Prediction.detach()` returns its detached loss. `Evaluator.metric(prediction, target)` returns `prediction.loss` for flow and ordinary MSE for rollout trajectories. The tokenizer's `loss_target` is therefore the selected action's training objective, without relabeling residual loss as state MSE.
 
-`Prediction` belongs in the evaluator adapter layer, not in generic actions. Flow actions return a prediction/loss pair to the evaluator; BPTT actions return trajectories. The evaluator wraps flow output for trainer compatibility and always unwraps it at the plotting and metric boundaries.
+`Prediction` belongs in the evaluator adapter layer, not in generic actions. Flow actions return only their scalar loss; BPTT actions return aligned prediction/target trajectories.
 
-For hard evaluation, the evaluator uses full BPTT trajectory inference and sequence MSE rather than treating the flow training pair as a full-horizon metric. This keeps hard evaluation comparable across action choices. Flow training displays its aligned one-step pair in the existing two-dimensional plotting panels; BPTT displays the final frame of its full rollout.
+For testing, `_eval(..., _eval=True)` always performs full-rollout inference and standard sequence MSE against the sampled clean target. This keeps the tokenizer's sparse `loss_hard`/`loss_relmse` comparable across action choices without running full rollout every gradient step. Flow plotting calls that full rollout itself; all actions display its final frame.
 
 The initial implementation does not train a time-conditioned latent vector field. It is a clean-target residual objective on clean/noisy mixed states, not a probability-path flow objective between two successive DNS times.
 

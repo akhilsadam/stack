@@ -6,14 +6,24 @@ from dataclasses import dataclass
 import traceback
 import logging
 
-from qg.solver.opt.basis import _state, to_physical, to_spectral
+from qg.solver.opt.basis import to_physical, to_spectral
 from qg.solver.qg import QG
 from qg.solver.integrator import Integrator
 from omegaconf import OmegaConf
 
+from apps.qg.action import QGAction
+from search.action import BPTT, FlowMatching, RandomTruncatedBPTT, TruncatedBPTT
 from space.util import eps
 from space.token import make_static_token
 from space.tokenizer import Vocab
+
+
+@dataclass
+class Prediction:
+    loss: torch.Tensor
+
+    def detach(self):
+        return self.loss.detach()
 
 
 # --- monkey patch torch.nan_to_num to support complex autograd tensors ---
@@ -192,6 +202,8 @@ class Evaluator(nn.Module):
 
         self.batch = kwargs.get('grid', (1,1,64,64))[0]
         self.steps = kwargs.get('eval_steps', 1)
+        if not isinstance(self.steps, int) or self.steps < 1:
+            raise ValueError('eval_steps must be a positive integer')
         self.eval_rate = kwargs.get('eval_rate', 1)
         if not isinstance(self.eval_rate, int) or self.eval_rate < 1:
             raise ValueError('eval_rate must be a positive integer')
@@ -287,14 +299,32 @@ class Evaluator(nn.Module):
         self.lap_func = lambda z: to_physical(self.closed_solver.derivative.laplacian * (to_spectral(z)))
         self.invlap_func = lambda z: to_physical(self.closed_solver.derivative.inv_laplacian * (to_spectral(z)))
 
+        self.action_name = kwargs.get('action', 'bptt')
+        self.truncate = kwargs.get('truncate', 1)
+        self.flow_batch = kwargs.get('flow_batch')
+        self.flow_drift = kwargs.get('flow_drift', 1.0)
+        self.flow_generator = torch.Generator().manual_seed(seed)
+
     @staticmethod
     def rollout(solver, q, steps=1, dt=1.0):
-        state = _state(to_spectral(q), dt, solver.derivative, flow=solver.flow)
-        trajectory = [q[:, None, None]]
-        for _ in range(steps):
-            solver.step(state)
-            trajectory.append(state._out()[:, None, None])
-        return torch.cat(trajectory, dim=1)
+        return QGAction(solver, solver, dt).trajectory(q, steps)
+
+    def make_action(self):
+        adapter = QGAction(self.closed_solver, self.base_solver, self.dt, self.param.integrator)
+        options = dict(steps=self.steps, rate=self.eval_rate, tau=self.dt)
+        if self.action_name == 'bptt':
+            return BPTT(adapter.step, **options)
+        if self.action_name == 'truncated':
+            return TruncatedBPTT(adapter.step, truncate=self.truncate, **options)
+        if self.action_name == 'random_truncated':
+            return RandomTruncatedBPTT(adapter.step, **options)
+        if self.action_name == 'flow':
+            return FlowMatching(adapter.step, adapter.residual, batch=self.flow_batch,
+                                drift=self.flow_drift, generator=self.flow_generator, **options)
+        raise ValueError(f'Unknown action: {self.action_name}')
+
+    def full_rollout(self):
+        return self.rollout(self.closed_solver, self.q_phys[:, -1].detach(), self.steps, self.dt)[:, ::self.eval_rate]
 
     def random_state(self):
         """generate random vorticity data"""
@@ -341,48 +371,25 @@ class Evaluator(nn.Module):
     def target(self) -> torch.Tensor:
         return self._target
 
-    def __call__(self, closure, **kwargs):
+    def __call__(self, closure, _eval=False, **kwargs):
         self.update_operator(self.closed_solver, closure, kwargs)
-        
-        # BPTT
-        q_closed = self.rollout(self.closed_solver, self.q_phys[:, -1].detach().clone(), self.steps, self.dt)[:, ::self.eval_rate]
-        #### loss 5.46e-6
-
-        # # Schrodinger Bridge
-        # with torch.no_grad():
-        #     q_minus = self.closed_solver.nn_step(self.q_phys[:, -1].detach().clone(), n_steps=self.steps-1, dt=self.dt)[:, -1,...]
-        # q_minus.requires_grad_(True)
-        # q_closed = self.closed_solver.nn_step(q_minus[:,0], n_steps=1, dt=self.dt)[:, -1]
-        # #### loss 9.28e-6
-
-        # # Schrodinger Bridge; 2 steps
-        # with torch.no_grad():
-        #     q_minus = self.closed_solver.nn_step(self.q_phys[:, -1].detach().clone(), n_steps=self.steps-2, dt=self.dt)[:, -1,...]
-        # q_minus.requires_grad_(True)
-        # q_closed = self.closed_solver.nn_step(q_minus[:,0], n_steps=2, dt=self.dt)[:, -1]
-        # #### loss 8.4e-6
-        
-        # # Schrodinger Bridge; n-1 steps
-        # with torch.no_grad():
-        #     q_minus = self.closed_solver.nn_step(self.q_phys[:, -1].detach().clone(), n_steps=1, dt=self.dt)[:, -1,...]
-        # q_minus.requires_grad_(True)
-        # q_closed = self.closed_solver.nn_step(q_minus[:,0], n_steps=self.steps-1, dt=self.dt)[:, -1]
-        # #### loss 5.46e-6
-
-        # # Schrodinger Bridge; random steps
-        # nt = torch.randint(low=1, high=self.steps-1, size=(1,)).item()
-        # with torch.no_grad():
-        #     q_minus = self.closed_solver.nn_step(self.q_phys[:, -1].detach().clone(), n_steps=nt, dt=self.dt)[:, -1,...]
-        # q_minus.requires_grad_(True)
-        # q_closed = self.closed_solver.nn_step(q_minus[:,0], n_steps=self.steps-nt, dt=self.dt)[:, -1]
-        # #### loss 6.89e-6
-
-        return q_closed
+        if _eval:
+            return self.full_rollout()
+        self.action = self.make_action()
+        initial = self.q_phys[:, -1].detach()
+        if self.action_name == 'flow':
+            return Prediction(self.action(initial, self._target))
+        prediction, self._target = self.action(initial, self._target)
+        return prediction
 
     def metric(self, y_hat, y):
-        return F.mse_loss(y_hat, y) 
+        return y_hat.loss if isinstance(y_hat, Prediction) else F.mse_loss(y_hat, y)
 
     def plot(self, y_hat_hard, y_hat_soft, y, iter):
+        if self.action_name == 'flow':
+            y_hat_soft = self.full_rollout().detach()
+        elif isinstance(y_hat_soft, Prediction):
+            y_hat_soft = y_hat_soft.loss
         y_hat_hard, y_hat_soft, y = (v[:, -1] for v in (y_hat_hard, y_hat_soft, y))
         from jpcm import draw
         from matplotlib import pyplot as plt
