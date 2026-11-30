@@ -2,7 +2,7 @@ base_PDE: q psi jacobian neg
 PDE: q lap 0.005 * 
 init: <unk>
 dt: 0.1
-eval_steps: 1
+eval_steps: 4
 grid: [1, 1, 64, 64]
 seed: 42
 seq_len: 3
