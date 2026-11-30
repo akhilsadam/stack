@@ -64,3 +64,16 @@ The mux transposes its parameter `(C_out, C_in, n_terms)` →
 Everything downstream of the report (render, panels) reads term-first, so
 it is unchanged. This is the single permitted permute, and it lives at the
 edge between "how the weight is stored/used" and "how it is reported".
+
+# Code style
+
+Prefer clear, concise, modular code (DRY). Extract repeated lines that express a
+shared template or architecture into a reusable module, class, or small primitive
+with one obvious place to edit. Modularity is a robustness and maintenance
+requirement, not just a line-count target. Keep comments sparse: document shapes
+and non-obvious invariants, not syntax, nearby code, or design history. Put the
+latter in documentation when it is useful for future reference.
+
+For plots, `space.plot.layout` owns reusable figure/cell construction, inch-based
+coordinates, tiles, scales, and color bars. Figure modules supply data, geometry,
+and labels; `cells` and `style` provide lower-level drawing primitives.
