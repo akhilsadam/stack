@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import traceback
 import logging
 
-from qg.solver.opt.basis import to_physical, to_spectral
+from qg.solver.opt.basis import _state, to_physical, to_spectral
 from qg.solver.qg import QG
 from qg.solver.integrator import Integrator
 from omegaconf import OmegaConf
@@ -192,6 +192,9 @@ class Evaluator(nn.Module):
 
         self.batch = kwargs.get('grid', (1,1,64,64))[0]
         self.steps = kwargs.get('eval_steps', 1)
+        self.eval_rate = kwargs.get('eval_rate', 1)
+        if not isinstance(self.eval_rate, int) or self.eval_rate < 1:
+            raise ValueError('eval_rate must be a positive integer')
 
         self.base_pde = kwargs.get('base_PDE', '0.0')
         self.target_pde = kwargs.get('PDE', None)
@@ -284,6 +287,15 @@ class Evaluator(nn.Module):
         self.lap_func = lambda z: to_physical(self.closed_solver.derivative.laplacian * (to_spectral(z)))
         self.invlap_func = lambda z: to_physical(self.closed_solver.derivative.inv_laplacian * (to_spectral(z)))
 
+    @staticmethod
+    def rollout(solver, q, steps=1, dt=1.0):
+        state = _state(to_spectral(q), dt, solver.derivative, flow=solver.flow)
+        trajectory = [q[:, None, None]]
+        for _ in range(steps):
+            solver.step(state)
+            trajectory.append(state._out()[:, None, None])
+        return torch.cat(trajectory, dim=1)
+
     def random_state(self):
         """generate random vorticity data"""
         q_phys = 4 * torch.rand(self.batch, self.param.grid.Ny, self.param.grid.Nx) - 2
@@ -296,8 +308,10 @@ class Evaluator(nn.Module):
         # we don't clone integrator caches, so operator will have some small-dt spinup error
 
         # rollout true and unclosed trajectories
-        self._target = self.solver.nn_step(self.q_phys[:, -1], n_steps=self.steps, dt=self.dt)[:, -1]
-        self._base = self.base_solver.nn_step(self.q_phys[:, -1], n_steps=self.steps, dt=self.dt)[:, -1]
+        with torch.no_grad():
+            q_target = self.rollout(self.solver, self.q_phys[:, -1], self.steps, self.dt)
+            self._target = q_target[:, ::self.eval_rate]
+            self._base = self.rollout(self.base_solver, self.q_phys[:, -1], self.steps, self.dt)[:, -1]
         self.cache_explicit_opt = self.base_solver.operator
         
     def get_fields(self, state):
@@ -331,7 +345,7 @@ class Evaluator(nn.Module):
         self.update_operator(self.closed_solver, closure, kwargs)
         
         # BPTT
-        q_closed = self.closed_solver.nn_step(self.q_phys[:, -1].detach().clone(), n_steps=self.steps, dt=self.dt)[:, -1]
+        q_closed = self.rollout(self.closed_solver, self.q_phys[:, -1].detach().clone(), self.steps, self.dt)[:, ::self.eval_rate]
         #### loss 5.46e-6
 
         # # Schrodinger Bridge
@@ -369,6 +383,7 @@ class Evaluator(nn.Module):
         return F.mse_loss(y_hat, y) 
 
     def plot(self, y_hat_hard, y_hat_soft, y, iter):
+        y_hat_hard, y_hat_soft, y = (v[:, -1] for v in (y_hat_hard, y_hat_soft, y))
         from jpcm import draw
         from matplotlib import pyplot as plt
         fig, axs = plt.subplots(2, 4, figsize=(20, 10))
