@@ -16,4 +16,4 @@ class TruncatedBPTT(Action):
             history = self.rollout(initial, prefix)
         q = history[:, -1]
         prediction = torch.cat([history[:, :-1], self.rollout(q, self.truncate)], dim=1)
-        return self.sample(prediction), self.sample(target)
+        return self.mse(self.sample(prediction), self.sample(target))

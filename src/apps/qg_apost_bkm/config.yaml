@@ -4,10 +4,8 @@ init: <unk>
 dt: 0.1
 eval_steps: 4
 eval_rate: 1
-action: bptt
-truncate: 1
-flow_batch: 4
-flow_drift: 1.0
+action:
+  name: bptt
 grid: [1, 1, 64, 64]
 seed: 42
 seq_len: 3

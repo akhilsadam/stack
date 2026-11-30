@@ -1,0 +1,5 @@
+name: bptt
+truncate: 1
+drift: 1.0
+batch: null
+seed: 42

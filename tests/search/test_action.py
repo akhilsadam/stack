@@ -18,16 +18,13 @@ def target():
 
 def test_bptt_rollout_samples_initial_and_every_transition():
     action = BPTT(lambda q: q + 1, steps=4, rate=2, tau=0.5)
-    prediction, expected = action(frames([0]), target())
-    torch.testing.assert_close(prediction, sequence([0, 2, 4]))
-    torch.testing.assert_close(expected, sequence([0, 2, 4]))
+    torch.testing.assert_close(action(frames([0]), target()), torch.tensor(0.0, dtype=torch.float64))
 
 
 def test_bptt_gradients_connect_every_sampled_frame():
     weight = torch.tensor(2.0, dtype=torch.float64, requires_grad=True)
     action = BPTT(lambda q: q * weight, steps=3, rate=1, tau=1.0)
-    prediction, expected = action(frames([1]), sequence([0, 3, 5, 9]))
-    action.mse(prediction, expected).backward()
+    action(frames([1]), sequence([0, 3, 5, 9])).backward()
     assert weight.grad == pytest.approx(-8.5)
 
 
@@ -37,10 +34,10 @@ def test_truncated_bptt_detaches_prefix_without_changing_values():
     initial, expected = frames([1]), sequence([0, 3, 5, 9])
     full = BPTT(lambda q: q * full_weight, steps=3, rate=1, tau=1.0)
     truncated = TruncatedBPTT(lambda q: q * truncated_weight, steps=3, rate=1, tau=1.0, truncate=1)
-    full_prediction, _ = full(initial, expected)
-    truncated_prediction, _ = truncated(initial, expected)
+    full_prediction = full.sample(full.rollout(initial))
+    truncated_prediction = truncated.sample(truncated.rollout(initial))
     torch.testing.assert_close(full_prediction, truncated_prediction)
-    truncated.mse(truncated_prediction, expected).backward()
+    truncated(initial, expected).backward()
     assert truncated_weight.grad == pytest.approx(-2.0)
 
 
@@ -84,6 +81,27 @@ def test_flow_drift_zero_keeps_clean_inputs_and_clamps_batch():
     _ = action(frames([0]), sequence([0, 1, 3, 6]))
     assert len(calls) == 1
     torch.testing.assert_close(calls[0], frames([0, 1, 3]))
+
+
+def test_module_registry_uses_defaults_and_app_overrides():
+    from types import SimpleNamespace
+    from search.action import make_action
+
+    adapter = SimpleNamespace(step=lambda q: q + 1, residual=lambda q: q)
+    action = make_action(adapter, steps=4, rate=1, tau=1.0, name="truncated", truncate=2)
+    assert isinstance(action, TruncatedBPTT)
+    assert action.truncate == 2
+    torch.testing.assert_close(action(frames([0]), target()), torch.tensor(0.0, dtype=torch.float64))
+
+
+def test_module_registry_builds_flow_with_default_drift():
+    from types import SimpleNamespace
+    from search.action import make_action
+
+    adapter = SimpleNamespace(step=lambda q: q, residual=lambda q: q)
+    action = make_action(adapter, steps=1, rate=1, tau=1.0, name="flow")
+    assert isinstance(action, FlowMatching)
+    assert action.drift == 1.0
 
 
 @pytest.mark.parametrize("method", [Adjoint, SMT])

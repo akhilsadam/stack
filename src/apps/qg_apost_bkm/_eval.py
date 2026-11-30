@@ -15,7 +15,7 @@ from qg.solver.integrator import Integrator
 from omegaconf import OmegaConf
 
 from apps.qg.action import QGAction
-from search.action import BPTT, FlowMatching, RandomTruncatedBPTT, TruncatedBPTT
+from search.action import make_action
 from space.util import eps
 from space.token import make_static_token
 from space.tokenizer import Vocab
@@ -294,29 +294,19 @@ class Evaluator(nn.Module):
         self.lap_func = lambda z: to_physical(self.closed_solver.derivative.laplacian * (to_spectral(z)))
         self.invlap_func = lambda z: to_physical(self.closed_solver.derivative.inv_laplacian * (to_spectral(z)))
 
-        self.action_name = kwargs.get('action', 'bptt')
-        self.truncate = kwargs.get('truncate', 1)
-        self.flow_batch = kwargs.get('flow_batch')
-        self.flow_drift = kwargs.get('flow_drift', 1.0)
-        self.flow_generator = torch.Generator().manual_seed(seed)
+        self.action_config = kwargs.get('action', {})
+        self.action_generator = torch.Generator().manual_seed(seed)
 
     @staticmethod
     def rollout(solver, q, steps=1, dt=1.0):
         return QGAction(solver, solver, dt).trajectory(q, steps)
 
     def make_action(self):
-        adapter = QGAction(self.closed_solver, self.base_solver, self.dt, self.param.integrator)
-        options = dict(steps=self.steps, rate=self.eval_rate, tau=self.dt)
-        if self.action_name == 'bptt':
-            return BPTT(adapter.step, **options)
-        if self.action_name == 'truncated':
-            return TruncatedBPTT(adapter.step, truncate=self.truncate, **options)
-        if self.action_name == 'random_truncated':
-            return RandomTruncatedBPTT(adapter.step, **options)
-        if self.action_name == 'flow':
-            return FlowMatching(adapter.step, adapter.residual, batch=self.flow_batch,
-                                drift=self.flow_drift, generator=self.flow_generator, **options)
-        raise ValueError(f'Unknown action: {self.action_name}')
+        return make_action(
+            QGAction(self.closed_solver, self.base_solver, self.dt, self.param.integrator),
+            steps=self.steps, rate=self.eval_rate, tau=self.dt,
+            generator=self.action_generator, **self.action_config,
+        )
 
     def full_rollout(self):
         return self.rollout(self.closed_solver, self.q_phys[:, -1].detach(), self.steps, self.dt)[:, ::self.eval_rate]
@@ -373,11 +363,7 @@ class Evaluator(nn.Module):
     def loss(self, closure, **kwargs):
         self.update_operator(self.closed_solver, closure, kwargs)
         self.action = self.make_action()
-        prediction = self.action(self.q_phys[:, -1].detach(), self._target)
-        if not isinstance(prediction, tuple):
-            return prediction
-        prediction, target = prediction
-        return self.metric(prediction, target)
+        return self.action(self.q_phys[:, -1].detach(), self._target)
 
     def metric(self, y_hat, y):
         return F.mse_loss(y_hat, y)
