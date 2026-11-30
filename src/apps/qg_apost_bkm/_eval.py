@@ -18,14 +18,6 @@ from space.token import make_static_token
 from space.tokenizer import Vocab
 
 
-@dataclass
-class Prediction:
-    loss: torch.Tensor
-
-    def detach(self):
-        return self.loss.detach()
-
-
 # --- monkey patch torch.nan_to_num to support complex autograd tensors ---
 _orig_nan_to_num = torch.nan_to_num
 def _safe_nan_to_num(input, *args, **kwargs):
@@ -373,23 +365,21 @@ class Evaluator(nn.Module):
 
     def __call__(self, closure, _eval=False, **kwargs):
         self.update_operator(self.closed_solver, closure, kwargs)
-        if _eval:
-            return self.full_rollout()
+        return self.full_rollout()
+
+    def loss(self, closure, **kwargs):
+        self.update_operator(self.closed_solver, closure, kwargs)
         self.action = self.make_action()
-        initial = self.q_phys[:, -1].detach()
-        if self.action_name == 'flow':
-            return Prediction(self.action(initial, self._target))
-        prediction, self._target = self.action(initial, self._target)
-        return prediction
+        prediction = self.action(self.q_phys[:, -1].detach(), self._target)
+        if not isinstance(prediction, tuple):
+            return prediction
+        prediction, target = prediction
+        return self.metric(prediction, target)
 
     def metric(self, y_hat, y):
-        return y_hat.loss if isinstance(y_hat, Prediction) else F.mse_loss(y_hat, y)
+        return F.mse_loss(y_hat, y)
 
     def plot(self, y_hat_hard, y_hat_soft, y, iter):
-        if self.action_name == 'flow':
-            y_hat_soft = self.full_rollout().detach()
-        elif isinstance(y_hat_soft, Prediction):
-            y_hat_soft = y_hat_soft.loss
         y_hat_hard, y_hat_soft, y = (v[:, -1] for v in (y_hat_hard, y_hat_soft, y))
         from jpcm import draw
         from matplotlib import pyplot as plt

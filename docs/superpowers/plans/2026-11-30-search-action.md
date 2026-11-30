@@ -4,7 +4,7 @@
 
 **Goal:** Implement interchangeable BPTT, truncated BPTT, and same-time clean/noisy residual-flow training with QG-specific mechanics isolated from generic actions.
 
-**Architecture:** Generic actions accept black-box `step` and `residual` callables. QG owns solver state, integrator resets, and transition scaling. Training uses the selected action's loss; testing always uses full-rollout sequence MSE, with flow plotting invoking the full rollout separately.
+**Architecture:** Generic actions accept black-box `step` and `residual` callables. QG owns solver state, integrator resets, and transition scaling. Training uses `_eval.loss`; testing applies `_eval.metric` to `_eval(...)` full-rollout sequence MSE.
 
 **Tech Stack:** Python 3.12, PyTorch 2.9, QG `_state`/`QG.step`, pytest, OmegaConf.
 
@@ -14,7 +14,7 @@
 - `eval_steps` and `eval_rate` are positive integers; trajectories include the initial frame.
 - Clean/noisy mixing uses equal trajectory indices only, never adjacent clean times.
 - Flow supervision is the clean transition increment divided by `tau=dt`.
-- BPTT remains the default. The shared trainer is unchanged.
+- BPTT remains the default. The shared trainer calls `_eval.loss` for training and `_eval.metric(_eval(...), _eval.target)` for sparse testing.
 - Detailed design rationale belongs in `docs/search/action.md`, not long code comments.
 
 ### Task 1: Generic BPTT Actions
@@ -60,13 +60,13 @@
 **Interfaces:**
 - `QGAction(solver, base_solver, dt, reset)` implements `step`, `trajectory`, and `residual`.
 - `QGAction.residual(q)` returns detached-base-subtracted closed physical increment.
-- `Prediction` in `_eval.py` exposes only the scalar `loss`; `detach()` returns that detached loss.
-- `_eval.metric` selects explicit flow loss or standard MSE; `_eval.plot` invokes the full rollout for flow.
+- `_eval(...)` returns the full sampled rollout.
+- `_eval.loss` returns the selected action training loss; `_eval.metric` is standard test MSE.
 
 - [ ] Write failing QG tests comparing adapter terminal frames to `QG.nn_step`, confirming a nonzero closure produces nonzero residual gradients, and checking a base-only closure gives zero residual.
 - [ ] Move `_state`, spectral conversion, and rollout mechanics out of the BKM evaluator into `QGAction`. Preserve clean trajectory generation and terminal base plotting.
 - [ ] Instantiate `BPTT` by default, `TruncatedBPTT`, `RandomTruncatedBPTT`, or `FlowMatching` from `action` config. On `_eval=True`, always use full BPTT inference and the full sampled clean target.
-- [ ] For flow, expose only the true residual loss through `Prediction`. Testing always uses full-rollout sequence MSE, and plotting invokes full rollout separately.
+- [ ] Return flow residual loss directly from `_eval.loss`. Testing applies `_eval.metric` to `_eval(...)` full-rollout sequence MSE; plotting consumes rollout trajectories without action branches.
 - [ ] Run QG tests and a reduced-grid evaluator smoke test for default BPTT, one truncated setting, and flow. Verify finite scalar loss, nonzero closure gradients, and successful final-frame plot generation.
 - [ ] Commit `Integrate QG actions and residual flow training`.
 
@@ -79,5 +79,5 @@
 
 - [ ] Document configuration, action semantics, first-step residual approximation, same-time mixing, and deferred adjoint/SMT/DEQ scope. State that a no-grad noisy rollout still has forward cost.
 - [ ] Run `PYTHONPATH=src /home/mitt-rpc/Desktop/ml/autoencoders/.venv/bin/python -m pytest tests/search -v` and the existing `tests/test_reproducibility.py`.
-- [ ] Run `git diff --check`, verify the shared trainer and unrelated plot files are untouched, and inspect the final diff.
+- [ ] Run `git diff --check`, verify unrelated plot files are untouched, and inspect the final diff.
 - [ ] Commit `Document black-box solver actions`; push only if permitted. Do not claim remote publication if permission is denied.

@@ -439,7 +439,7 @@ class Stack(nn.Module):
             self.reset_accum()
             z_hat = _eval(self.forward)
 
-            loss_target = _eval.metric(z_hat, _eval.target)  # full-batch
+            loss_target = _eval.loss(self.forward)
 
             loss_entropy = self._term_entropy
             loss_temp = self.T(self.temp).pow(2.0).mean()

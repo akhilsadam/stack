@@ -12,7 +12,7 @@ Here, **action** refers to least action: solver trajectories are constructed fro
 
 `apps/qg/action.py` is the QG adapter. It uses `_state` and `QG.step` directly, converts physical vorticity to and from solver state, and returns tensors shaped `(batch, time, channel, height, width)`. QG-specific reset and cache policy belongs here.
 
-`apps/qg_apost_bkm/_eval.py` owns solver construction, closure installation, fixed data, action selection, and plotting. The shared trainer continues to call `_eval(...)`, `_eval.metric(...)`, `_eval.target`, and `_eval.plot(...)` unchanged.
+`apps/qg_apost_bkm/_eval.py` owns solver construction, closure installation, fixed data, action selection, and plotting. The shared trainer calls `_eval.loss(...)` for training and `_eval.metric(_eval(...), _eval.target)` for sparse testing.
 
 ## Temporal Contract
 
@@ -50,11 +50,9 @@ The adapter exposes `residual(q)`: it resets the closed integrator, applies one 
 
 The flow loss is `MSE(v, d/tau)`, where `v` is the residual from the same-time mixed state. Teacher forcing requires an integrator reset before each transition, since the QG multistep cache must not consume unrelated states as consecutive history.
 
-For the existing trainer contract, the evaluator wraps the flow action's scalar loss in a `Prediction` dataclass. `Prediction.detach()` returns its detached loss. `Evaluator.metric(prediction, target)` returns `prediction.loss` for flow and ordinary MSE for rollout trajectories. The tokenizer's `loss_target` is therefore the selected action's training objective, without relabeling residual loss as state MSE.
+The tokenizer calls `_eval.loss(self.forward)` for the selected action's training objective. BPTT actions return aligned prediction/target trajectories and the evaluator computes their MSE; flow returns its scalar residual loss directly.
 
-`Prediction` belongs in the evaluator adapter layer, not in generic actions. Flow actions return only their scalar loss; BPTT actions return aligned prediction/target trajectories.
-
-For testing, `_eval(..., _eval=True)` always performs full-rollout inference and standard sequence MSE against the sampled clean target. This keeps the tokenizer's sparse `loss_hard`/`loss_relmse` comparable across action choices without running full rollout every gradient step. Flow plotting calls that full rollout itself; all actions display its final frame.
+For testing, `_eval(...)` always returns the full sampled rollout, and `_eval.metric(_eval(...), _eval.target)` computes standard sequence MSE against the clean target. This keeps the tokenizer's sparse `loss_hard`/`loss_relmse` comparable across action choices without running full rollout every gradient step. Plotting consumes those trajectories without action-specific branches.
 
 The initial implementation does not train a time-conditioned latent vector field. It is a clean-target residual objective on clean/noisy mixed states, not a probability-path flow objective between two successive DNS times.
 

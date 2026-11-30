@@ -41,9 +41,9 @@ The noisy rollout still has forward cost. Flow removes its backward graph and re
 
 ## Training and testing metrics
 
-The tokenizer's `loss_target` is the selected action's training objective. BPTT actions return aligned trajectories for sequence MSE. Flow returns a scalar residual loss, wrapped by the QG evaluator's `Prediction` container for the existing trainer interface.
+The tokenizer calls `_eval.loss(self.forward)` for the selected action's training objective. BPTT actions return aligned trajectories for sequence MSE; flow returns its scalar residual loss directly.
 
-`_eval(..., _eval=True)` always performs full-rollout inference and standard sequence MSE against the sampled clean target. Consequently the tokenizer's `loss_hard` and `loss_relmse` remain comparable across actions. The existing tokenizer computes this hard evaluation every 100 iterations and at the final iteration, so full rollout is not repeated every gradient descent step. Flow plotting invokes the full rollout separately and displays its final frame.
+`_eval(...)` always returns the full sampled rollout. `_eval.metric(_eval(...), _eval.target)` computes standard sequence MSE against the clean target. Consequently the tokenizer's `loss_hard` and `loss_relmse` remain comparable across actions. The tokenizer computes this hard evaluation every 100 iterations and at the final iteration, and plotting uses the resulting trajectories without action-specific branches.
 
 ## Deferred actions
 
@@ -53,4 +53,4 @@ SMT requires supervised memory states and a learned time-parallel encoder. A tim
 
 ## Extension boundary
 
-New generic methods belong in separate files under `src/search/action/` and should reuse `Action.rollout`, `sample`, and `mse`. Solver-specific adapters belong under `src/apps/<solver>/action.py`. Keep the shared trainer unchanged and keep detailed rationale in documentation rather than source comments.
+New generic methods belong in separate files under `src/search/action/` and should reuse `Action.rollout`, `sample`, and `mse`. Solver-specific adapters belong under `src/apps/<solver>/action.py`. Keep the shared trainer small and keep detailed rationale in documentation rather than source comments.
