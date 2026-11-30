@@ -437,7 +437,6 @@ class Stack(nn.Module):
             opt.zero_grad()
 
             self.reset_accum()
-            z_hat = _eval(self.forward)
 
             loss_target = _eval.loss(self.forward)
 
@@ -459,23 +458,25 @@ class Stack(nn.Module):
 
             # Log metrics via RunManager
             if (i % 100 == 0 or i == self._iter - 1):
+                z_hat = _eval(self.forward)
                 z_hat_hard = _eval(self.forward, _eval=True)
+                loss_soft = _eval.metric(z_hat, _eval.target)
                 loss_hard = _eval.metric(z_hat_hard, _eval.target)
 
-                logger.info("", extra={
-                    "metrics": {
-                        "loss_target": loss_target.item(),
+                metrics = {
                         "loss_hard": loss_hard.item(),
-                        "loss_relmse": (loss_hard.item() / (torch.var(_eval.target) + 1e-14)).item(),
+                        "loss_hard_relmse": (loss_hard / (torch.var(_eval.target) + 1e-14)).item(),
+                        "loss_soft": loss_soft.item(),
+                        "loss_soft_relmse": (loss_soft / (torch.var(_eval.target) + 1e-14)).item(),
+                        "loss_train": loss_target.item(),
                         "loss_entropy": loss_entropy.item(),
                         "loss_gate": loss_gate.item(),
                         "temp_mean": F.sigmoid(self.temp).mean().item(),
-                    },
+                    }
+
+                logger.info("", extra={
+                    "metrics": metrics,
                     "step": i,
                 })
-
-                losses = f"\nhard: loss_target: {loss_hard.item():.2e}, loss_relmse: {(loss_hard.item()/(torch.var(_eval.target) + 1e-14)):.2e}" \
-                + f"\nsoft: loss_target: {loss_target.item():.2e}, loss_relmse: {(loss_target.item()/(torch.var(_eval.target) + 1e-14)):.2e}" \
-                + f"\n      loss_entropy: {loss_entropy.item():.2e}, loss_gate: {loss_gate.item():.2e}"
-                logger.info(f"\nIteration {i}: {self.detokenize()} {losses}")
+                logger.info(f"\nIteration {i}: {self.detokenize()} {metrics}")
                 _eval.plot(z_hat_hard.detach(), z_hat.detach(), _eval.target, i)

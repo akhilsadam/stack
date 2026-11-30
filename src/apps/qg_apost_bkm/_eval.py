@@ -6,6 +6,9 @@ from dataclasses import dataclass
 import traceback
 import logging
 
+from jpcm import draw
+from matplotlib import pyplot as plt
+
 from qg.solver.opt.basis import to_physical, to_spectral
 from qg.solver.qg import QG
 from qg.solver.integrator import Integrator
@@ -380,9 +383,8 @@ class Evaluator(nn.Module):
         return F.mse_loss(y_hat, y)
 
     def plot(self, y_hat_hard, y_hat_soft, y, iter):
-        y_hat_hard, y_hat_soft, y = (v[:, -1] for v in (y_hat_hard, y_hat_soft, y))
-        from jpcm import draw
-        from matplotlib import pyplot as plt
+        y_hat_hard, y_hat_soft, y = (v[:, -1] for v in (y_hat_hard, y_hat_soft, y)) # final time
+
         fig, axs = plt.subplots(2, 4, figsize=(20, 10))
         
         im0 = axs[0,0].imshow(self._base.detach().cpu()[0,0], cmap=draw.cmap)
