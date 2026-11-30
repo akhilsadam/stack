@@ -13,11 +13,11 @@ def plot_weight_projection(stack: WeightStack, path=None):
     n_ops, chan_out, _, n_terms = stack.ops.shape
     const_w, const_v = stack.const_weights(), stack.const_values()
     weights = stack.ops * const_w[:, :, None, None]
-    readout = stack.readout
+    readout = stack.readout # Cout Cin [spatial]
     spatial = ()
+
     if readout.dim() > 2:
         spatial = readout.shape[2:]
-        readout = readout.flatten(2).mean(-1)
 
     values = torch.cat([weights.reshape(-1), const_w.reshape(-1), readout.reshape(-1)])
     scale = weight_scale(values)
@@ -49,16 +49,17 @@ def plot_weight_projection(stack: WeightStack, path=None):
             label_box(ax, "1", -0.05, 0.75, fontsize=10.5)
 
     ax = figure.cell(slice(0, n_terms), n_ops)
-    draw_matrix_cell(ax, readout.contiguous(), scale)
+    draw_matrix_cell(ax, readout.contiguous().T, scale)
     ax.text(0.5, 1.06, "readout", ha="center", va="bottom", fontsize=10,
             transform=ax.transAxes)
-    for channel in range(readout.shape[1]):
-        ax.text((channel + 0.5) / readout.shape[1], 1.03, f"ch{channel}",
-                ha="center", va="bottom", fontsize=9, color="0.3", transform=ax.transAxes)
+    # for channel in range(readout.shape[1]):
+    #     ax.text((channel + 0.5) / readout.shape[1], 1.03, f"ch{channel}",
+    #             ha="center", va="bottom", fontsize=9, color="0.3", transform=ax.transAxes)
+
     figure.fig.add_subplot(figure.grid[n_terms, n_ops]).set_axis_off()
     figure.fig.suptitle("Stack Weights", fontsize=13, y=0.97)
 
-    captions = [(stack.spatial, "layer"), (spatial, "readout")]
+    captions = [(stack.spatial, "layer"), (spatial, "feature maps")]
     for i, (shape, name) in enumerate(filter(lambda item: item[0], captions)):
         shape = "x".join(map(str, shape))
         figure.fig.text(0.5, 0.935 - i * 0.035, f"{name} cells: mean over the {shape} field",

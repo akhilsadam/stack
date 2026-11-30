@@ -16,9 +16,9 @@ from utils.fabric_utils import create_fabric, FabricDeviceManager
 from utils.run_manager import RunManager
 
 # App to run
-app = "qg_apriori_wide"
+# app = "qg_apriori_wide"
 # app = "qg_apriori_deep"
-
+app = "qg_apost_bkm"
 
 import importlib.util
 eval_path = os.path.join(_PKG, f"apps/{app}/_eval.py")

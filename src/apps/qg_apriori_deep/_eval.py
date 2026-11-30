@@ -273,7 +273,6 @@ class Evaluator(nn.Module):
 
     def __init__(self, seed: int = 42, device='cpu', **kwargs):
         super().__init__()
-        torch.manual_seed(seed)
         grid_size = kwargs.get('grid', (1, 1, 64, 64))[-1] # ASSUME square
 
         self.device = device

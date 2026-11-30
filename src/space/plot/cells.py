@@ -6,18 +6,29 @@ from .style import Scale
 __all__ = ["draw_matrix_cell", "draw_value_cell", "label_box"]
 
 
-def _tile(ax, xy, size, value, scale, font_size, fmt, edge, linewidth):
+def _tile(ax, xy, size, tensor, scale, font_size, fmt, edge, linewidth):
     from matplotlib.patches import Rectangle
     x, y = xy
     width, height = size
-    ax.add_patch(Rectangle(
-        (x + 0.02 * width, y + 0.03 * height), width * 0.96, height * 0.94,
-        facecolor=scale.color(value), edgecolor=edge, linewidth=linewidth,
-        transform=ax.transAxes,
-    ))
-    ax.text(x + width / 2, y + height / 2, fmt.format(value), ha="center", va="center",
-            fontsize=font_size, color=scale.text_color(value), transform=ax.transAxes)
 
+    if tensor.numel() == 1:
+        value = tensor.item()
+
+        ax.add_patch(Rectangle(
+            (x + 0.02 * width, y + 0.03 * height), width * 0.96, height * 0.94,
+            facecolor=scale.color(value), edgecolor=edge, linewidth=linewidth,
+            transform=ax.transAxes,
+        ))
+        ax.text(x + width / 2, y + height / 2, fmt.format(value), ha="center", va="center",
+                fontsize=font_size, color=scale.text_color(value), transform=ax.transAxes)
+
+    else:
+        # assumes 2D; todo generalize to provide 2D view of ND object
+        # plot with imshow
+        _ax = ax.inset_axes([x + 0.02 * width, y + 0.03 * height, width * 0.96, height * 0.94])
+        im = _ax.imshow(tensor, cmap = scale.cmap)
+        ax.figure.colorbar(im, ax=ax)
+        
 
 def draw_matrix_cell(ax, matrix: torch.Tensor, scale: Scale, font_size=6.5,
                      fmt="{:+.2f}", edge="white", linewidth=0.6):
@@ -25,7 +36,7 @@ def draw_matrix_cell(ax, matrix: torch.Tensor, scale: Scale, font_size=6.5,
     for k in range(chan_in):
         for o in range(chan_out):
             _tile(ax, (k / chan_in, 1 - (o + 1) / chan_out),
-                  (1 / chan_in, 1 / chan_out), float(matrix[o, k]), scale,
+                  (1 / chan_in, 1 / chan_out), matrix[o, k], scale,
                   font_size, fmt, edge, linewidth)
 
 
@@ -33,7 +44,7 @@ def draw_value_cell(ax, values, scale: Scale, font_size=6.5,
                     fmt="{:+.2f}", edge="white", linewidth=0.6):
     n = len(values)
     for o, value in enumerate(values):
-        _tile(ax, (o / n, 1 - 1 / n), (1 / n, 1 / n), float(value), scale,
+        _tile(ax, (o / n, 1 - 1 / n), (1 / n, 1 / n), value, scale,
               font_size, fmt, edge, linewidth)
 
 
