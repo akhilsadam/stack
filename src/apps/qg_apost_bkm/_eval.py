@@ -314,7 +314,9 @@ class Evaluator(nn.Module):
     def random_state(self):
         """generate random vorticity data"""
         q_phys = 4 * torch.rand(self.batch, self.param.grid.Ny, self.param.grid.Nx) - 2
-        self.q_phys = self.solver.nn_step(q_phys, n_steps=10000, dt=0.01)[:,:,0,...] # BTCHW
+        # keep the channel axis: the stack reads and writes (B, C, H, W), and
+        # the plot's [0, 0] indexes batch and channel to reach the (H, W) field
+        self.q_phys = self.solver.nn_step(q_phys, n_steps=10000, dt=0.01) # BTCHW
         self.norm = torch.linalg.norm(self.q_phys[0])
         
         # get cloned caches & states

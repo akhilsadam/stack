@@ -21,9 +21,15 @@ class QGAction:
 
     @staticmethod
     def advance(solver, q, dt):
-        state = _state(to_spectral(q), dt, solver.derivative, flow=solver.flow)
+        # the solver reads ``(B, H, W)`` vorticity; the stack's interface is
+        # ``(B, C, H, W)``, so the channel axis is dropped at the boundary and
+        # restored on the way out rather than lost for the whole pipeline
+        channels = q.dim() == 4
+        state = _state(to_spectral(q[:, 0] if channels else q), dt,
+                       solver.derivative, flow=solver.flow)
         solver.step(state)
-        return state._out()
+        out = state._out()
+        return out[:, None] if channels else out
 
     def step(self, q):
         return self.advance(self.solver, q, self.dt)
