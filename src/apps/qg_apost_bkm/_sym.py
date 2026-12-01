@@ -1,9 +1,10 @@
 """The QG app's symbols and rules for ``space/sym``.
 
-Tiny and organized on purpose: one symbol per dictionary input, one operator per
-dictionary operator, and one list of ``(pattern, replacement)`` sympy rule
-pairs.  ``space/sym`` knows nothing about QG -- it reads what this module
-returns.
+The dictionary input fields and the operators are read straight off the
+vocabulary by ``space/sym`` -- the same ``build_vocab`` tokens the stack trained
+on, by their arity -- so they are not restated here.  What is left is what no
+vocabulary can tell an equation simplifier: the rule pairs that hold for this
+app's operators.
 """
 
 import sympy as sp
@@ -28,31 +29,24 @@ linear_rules = [
 # carries a non-linear token; the shape is here for when it does.
 rewrite_rules = []
 
-SYMBOLS = [omega, psi]
-
-# the active vocabulary; ``invlap`` is commented out of ``build_vocab``, so it
-# is here for when the equivalent rule is wanted, not because a token exists.
-DEFAULT_NAMES = ["omega", "psi", "lap", "invlap"]
-
 RULES = {
     "linear": linear_rules,
     "rewrite": rewrite_rules,
 }
 
 
-def app_sym(weights=None, name="linear", rules=None, names=None, **options):
+def app_sym(weights=None, name="linear", rules=None, **options):
     """The sym options this app supplies.
 
-    ``rules`` names a rule list from :data:`RULES` or is that list itself;
-    ``names`` overrides the dictionary, defaulting to the active vocabulary.
-    Everything the caller passes through -- the weight bundle, a threshold --
-    is forwarded unchanged.
+    Only the rules travel: the names, and therefore which name is a symbol and
+    which is an operator, are read from the weights' own vocabulary.  ``rules``
+    names a rule list from :data:`RULES` or is that list itself.  Everything the
+    caller passes through -- the weight bundle, a threshold -- is forwarded
+    unchanged.
     """
     return {
         "name": name,
-        "symbols": SYMBOLS,
         "rules": rules if isinstance(rules, (list, tuple)) else RULES.get(rules or name, ()),
-        "names": list(names) if names else DEFAULT_NAMES,
         "weights": weights,
         **options,
     }

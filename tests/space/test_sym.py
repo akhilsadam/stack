@@ -5,7 +5,7 @@ from space.plot.data import WeightStack
 from space.sym import make_sym
 
 
-def weights(ops, names, scales=None, offsets=None, readout=None):
+def weights(ops, names, scales=None, offsets=None, readout=None, arities=None):
     """A ``WeightStack`` without a Stack: ops ``(L, C_out, C_in, terms)``."""
     return WeightStack(
         ops=torch.as_tensor(ops, dtype=torch.float64),
@@ -13,6 +13,7 @@ def weights(ops, names, scales=None, offsets=None, readout=None):
         offsets=torch.as_tensor(offsets, dtype=torch.float64) if offsets is not None else torch.zeros(len(ops), 2),
         readout=torch.as_tensor(readout, dtype=torch.float64) if readout is not None else torch.ones(1, 2),
         names=list(names),
+        arities=tuple(arities) if arities is not None else (1,) * len(names),
         spatial=(),
     )
 
@@ -23,11 +24,35 @@ def app(**options):
     return make_sym(**app_sym(**options))
 
 
+def test_a_static_token_carries_its_sympy_object():
+    """``make_static_token`` derives the object from the arity it declares.
+
+    A token of arity 0 is an input field, so in an equation it stands alone as
+    a symbol; any higher arity applies to the stack top, so it is a function
+    there.  ``space/sym`` reads that back off the dictionary instead of the app
+    restating it.
+    """
+    import sympy as sp
+
+    from space.token import make_static_token
+
+    field = make_static_token("omega", 0, lambda stack, **kw: kw.get("q", 0.0))
+    operator = make_static_token("lap", 1, lambda stack, **kw: stack[-1])
+
+    assert field.sympy == sp.Symbol("omega")
+    assert field.sympy.is_Symbol
+    assert operator.sympy == sp.Function("lap")
+    assert operator.sympy.is_Function
+    # the token's own arity is unchanged: the object is derived, not declared
+    assert field.arity == 0 and operator.arity == 1
+
+
 def test_equation_reports_the_stacks_terms():
     """Every dictionary token the weights touch appears by name."""
     stack = weights(
         ops=[[[[0.5, 0.25, 1.0], [0.5, 0.0, 0.0]], [[0.25, 0.5, 0.0], [0.5, 0.25, 0.5]]]],
         names=["omega", "psi", "lap"],
+        arities=[0, 0, 1],
     )
     text = app(name="linear", weights=stack).simplify().equation()
     for term in ("omega", "psi", "lap"):
@@ -41,6 +66,7 @@ def test_result_renders_the_equation_as_latex():
     stack = weights(
         ops=[[[[0.5, 0.25, 1.0], [0.5, 0.0, 0.0]], [[0.25, 0.5, 0.0], [0.5, 0.25, 0.5]]]],
         names=["omega", "psi", "lap"],
+        arities=[0, 0, 1],
     )
     result = app(name="linear", weights=stack).simplify()
     # a symbol the app named renders as its LaTeX name, not a bare word
@@ -58,6 +84,7 @@ def test_result_renders_each_term_as_latex():
     stack = weights(
         ops=[[[[0.5, 0.25, 1.0], [0.5, 0.0, 0.0]], [[0.25, 0.5, 0.0], [0.5, 0.25, 0.5]]]],
         names=["omega", "psi", "lap"],
+        arities=[0, 0, 1],
     )
     result = app(name="linear", weights=stack).simplify()
     terms, tex_terms = result.equation_terms(), result.equation_terms_latex()
@@ -78,6 +105,7 @@ def test_equation_carries_every_layers_weights():
             [[[0.0, 0.0, 5.0], [0.0, 0.0, 0.0]], [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]],
         ],
         names=["omega", "psi", "lap"],
+        arities=[0, 0, 1],
     )
     coefficients = dict(
         (str(t.as_coeff_Mul()[1]), float(t.as_coeff_Mul()[0]))
@@ -95,6 +123,7 @@ def test_linear_cancels_an_operator_that_learned_nothing():
     stack = weights(
         ops=[[[[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]], [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]]],
         names=["omega", "psi", "lap"],
+        arities=[0, 0, 1],
     )
     result = app(name="linear", weights=stack).simplify()
     assert result.cancelled() == 1
@@ -109,6 +138,7 @@ def test_linear_merges_equivalent_nests():
             [[[0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 0.0]], [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]]],
         ],
         names=["omega", "psi", "lap", "invlap"],
+        arities=[0, 0, 1, 1],
         offsets=[[0.0, 0.0], [0.0, 2.0]],
     )
     result = app(name="linear", weights=stack).simplify()
@@ -122,6 +152,7 @@ def test_rewrite_leaves_the_value_untouched():
     stack = weights(
         ops=[[[[0.5, 0.25, 1.0], [0.25, 0.5, 0.0]], [[0.5, 0.0, 0.0], [0.25, 0.5, 1.0]]]],
         names=["omega", "psi", "lap"],
+        arities=[0, 0, 1],
     )
     sym = app(name="rewrite", weights=stack)
     expr = sym.equation()
@@ -148,6 +179,46 @@ def test_registry_selects_the_variant_by_name():
     assert isinstance(app(name="linear", weights=stack), LinearSym)
 
 
+def test_sym_reads_symbols_and_operators_off_the_vocabularys_arity():
+    """A zero-arity name is an input field; a positive one is an operator.
+
+    ``space/sym`` reads the same vocabulary the stack trained on, so the app
+    should not have to restate which name is which.  Deriving it also fixes the
+    render: an arity-0 name held in the operators prints as ``omega(1)``, a
+    call on the constant, rather than the field it is.
+    """
+    import sympy as sp
+
+    stack = weights(ops=[[[[0.5, 0.25, 1.0]]]], names=["omega", "psi", "lap"],
+                      arities=[0, 0, 1])
+    sym = app(name="linear", weights=stack)
+    assert set(sym.symbols) == {"omega", "psi"}
+    assert set(sym.operators) == {"lap"}
+    text = sym.simplify().equation()
+    assert "omega(1)" not in text          # the field is not called on 1
+    assert sp.Symbol("omega") in sym.equation().free_symbols
+    assert "lap(1)" in text or "lap(omega)" in text
+
+
+def test_a_name_with_no_arity_falls_back_to_an_operator():
+    """Without arities, every name is an operator -- the old behaviour.
+
+    A stack built before the vocabulary reached ``sym`` carries none, and the
+    flatten reads each name as an operator rather than guessing which is a
+    field.
+    """
+    stack = WeightStack(
+        ops=torch.as_tensor([[[[0.5, 0.25, 1.0], [0.5, 0.0, 0.0]]]], dtype=torch.float64),
+        scales=torch.ones(1, 2, dtype=torch.float64),
+        offsets=torch.zeros(1, 2, dtype=torch.float64),
+        readout=torch.ones(2, 2, dtype=torch.float64),
+        names=["omega", "psi", "lap"],
+        spatial=(),
+    )
+    text = app(name="linear", weights=stack).simplify().equation()
+    assert "omega(1)" in text
+
+
 def test_registry_rejects_an_unknown_variant():
     stack = weights(ops=[[[[0.5, 0.5]]]], names=["omega"])
     with pytest.raises(ValueError):
@@ -165,6 +236,7 @@ def test_terms_puts_the_coefficient_and_the_nest_in_the_right_fields():
     stack = weights(
         ops=[[[[0.5, 0.25, 1.0], [0.5, 0.0, 0.0]], [[0.25, 0.5, 0.0], [0.5, 0.25, 0.5]]]],
         names=["omega", "psi", "lap"],
+        arities=[0, 0, 1],
     )
     result = app(name="linear", weights=stack).simplify()
     by_nest = {str(t.nest): t for t in result.equation_terms()}

@@ -21,6 +21,14 @@ and shift, and the read-out `R` mixing the top layer's channels into the output.
 The coefficients are the weights; the operator nests are the labels. `space/sym`
 never runs a solver and imports no app.
 
+Which name is which is read off the vocabulary, by arity: a token of arity 0 is
+the stack's own input field and stands alone as a symbol (`omega`, not
+`omega(something)`); any token of a higher arity applies to the stack top and is
+a function there. `make_static_token` carries the sympy object it derived from
+that arity, so the dictionary the stack trained on answers the question once and
+`space/sym` reads the answer back. `_sym.py` therefore holds only the rules the
+vocabulary cannot supply.
+
 ## The three variants
 
 | name | assumes | shortens by |

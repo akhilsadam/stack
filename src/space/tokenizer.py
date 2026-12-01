@@ -397,6 +397,11 @@ class Stack(nn.Module):
             readout=self.readout.weight_tensor().cpu(),
             names=[self.vocab.id_to_token.get(i, "t{}".format(i))
                    for i in range(len(self.vocab))],
+            # each name's arity travels with it: an arity-0 name is a
+            # dictionary input field, and ``space/sym`` reads that off the same
+            # vocabulary the stack trained on rather than restating it
+            arities=[self.vocab.id_to_arity.get(i, 1)
+                     for i in range(len(self.vocab))],
         )
 
     @torch.no_grad()

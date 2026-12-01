@@ -13,15 +13,40 @@ class Token(nn.Module):
     """Token definition (by user)."""
     token = "<base>"
     arity = 1
+    # the sympy object this token stands for in an equation, or ``None`` when
+    # it has no place in one.  ``make_static_token`` derives it from the
+    # arity, so ``space/sym`` can read which name is a field and which is an
+    # operator straight off the dictionary.
+    sympy = None
 
     def __init__(self):
         super().__init__()
 
     def forward(self, stack, **kwargs):
         raise NotImplementedError()
-    
+
     def value(self):
         return None
+
+
+def sympy_of(name, arity):
+    """The sympy object a token of this name and arity is.
+
+    A token of arity 0 is the stack's own input field: it takes no operand, so
+    in an equation it stands alone as a symbol -- ``omega``, not
+    ``omega(something)``.  A token of any higher arity applies to whatever is
+    on the stack top, so there it is a function.
+
+    The split is exactly the arity every token already declares, so a
+    simplifier reads which name is which off the dictionary instead of the app
+    restating it.  Sympy makes the same distinction visible on what it returns
+    -- ``is_Symbol`` / ``is_Function`` -- so the question is never answered
+    twice.
+    """
+    import sympy as sp
+
+    return sp.Symbol(str(name)) if not arity else sp.Function(str(name))
+
 
 def make_static_token(name, _arity, func):
     class StaticToken(Token):
@@ -30,6 +55,7 @@ def make_static_token(name, _arity, func):
         def __init__(self):
             super().__init__()
             self.forward = func
+    StaticToken.sympy = sympy_of(name, _arity)
     return StaticToken
 
 

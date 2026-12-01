@@ -13,6 +13,12 @@ class WeightStack:
     offsets: torch.Tensor
     readout: torch.Tensor
     names: list[str]
+    # each name's arity, in the same order as ``names``: 0 marks a dictionary
+    # input field (a symbol), anything above it an operator on the stack top.
+    # Empty when the builder did not carry them -- a stack built before the
+    # vocabulary reached the weights -- and every name is then read as an
+    # operator, which is what a stack with no arities always produced.
+    arities: tuple[int, ...] = ()
     spatial: tuple[int, ...] = ()
 
     @property
@@ -45,7 +51,7 @@ class WeightStack:
         return self.offsets.reshape(self.n_ops, self.chan_out)
 
 
-def collect_weights(ops, scales, offsets, readout, names) -> WeightStack:
+def collect_weights(ops, scales, offsets, readout, names, arities=()) -> WeightStack:
     """CPU tensors; average spatial op weights, retain their grid shape."""
     ops_t = torch.stack([op.detach().float().cpu() for op in ops]) if ops else torch.zeros(0)
     spatial = ops_t.shape[4:]
@@ -53,5 +59,6 @@ def collect_weights(ops, scales, offsets, readout, names) -> WeightStack:
         ops_t = ops_t.flatten(4).mean(-1)
     return WeightStack(
         ops=ops_t, scales=scales.detach().float().cpu(), offsets=offsets.detach().float().cpu(),
-        readout=readout.detach().float().cpu(), names=list(names), spatial=tuple(spatial),
+        readout=readout.detach().float().cpu(), names=list(names),
+        arities=tuple(arities), spatial=tuple(spatial),
     )

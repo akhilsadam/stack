@@ -115,6 +115,12 @@ class Sym:
         self.weights = weights
         # the name list defaults to the weight stack's own vocabulary
         self.names = list(names) if names else list(getattr(weights, "names", []) or [])
+        # arity comes with the names, from the same vocabulary: an arity-0
+        # name is a dictionary input field and stands alone as a symbol, and
+        # anything of a higher arity applies to the stack top and is an
+        # operator there.  A name with no recorded arity reads as an operator,
+        # which is what a stack that did not carry them always produced.
+        self.arity = dict(zip(self.names, getattr(weights, "arities", ()) or ()))
         # a symbol is named; the ones the app leaves unnamed become operators
         self.symbols = {str(s): s for s in (symbols or ())}
         # ``linear``/``rewrite`` may arrive from the shared config as a name,
@@ -126,8 +132,12 @@ class Sym:
         self.input = sp.Integer(1) if input is None else sp.sympify(input)
         self.operators = {
             name: sp.Function(name) for name in self.names
-            if name not in self.symbols
+            if name not in self.symbols and self.arity.get(name, 1)
         }
+        self.symbols.update({
+            name: sp.Symbol(name) for name in self.names
+            if name not in self.symbols and not self.arity.get(name, 1)
+        })
 
     # ── the equation ─────────────────────────────────────────────────
 
