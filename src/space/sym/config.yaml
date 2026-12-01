@@ -1,0 +1,6 @@
+name: linear
+threshold: 1e-6
+rules: linear
+steps: 64
+batch: 8
+seed: 42
