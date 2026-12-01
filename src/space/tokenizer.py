@@ -455,6 +455,7 @@ class Stack(nn.Module):
         it, so a caller can call either method on its own.
         """
         sym = self.sym(**options)
+        sym.pretrain(self, **options)
         return sym.simplify()
 
     def vocab_sym(self):

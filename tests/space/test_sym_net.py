@@ -87,3 +87,90 @@ def test_net_merges_the_terms_the_flow_calls_equivalent():
     # without a flow there is no metric, so nothing merges
     bare = NetSym(weights=stack)
     assert len(bare.simplify().simplified_terms()) == 2
+
+
+def test_pretrain_assigns_the_flow_to_self():
+    """``pretrain`` must store the flow so ``simplify`` can use it."""
+    from space.sym.net import NetSym, WeightFlow
+
+    class FakeStack:
+        def __init__(self):
+            self._weights = torch.nn.Parameter(torch.randn(6))
+        def named_parameters(self):
+            return [("weights", self._weights)]
+        grid = (1, 2, 8, 8)
+        def forward(self, x):
+            return x
+        __call__ = forward
+
+    sym = NetSym(weights=weights([[[0.5, 0.0]]], ["omega"]))
+    assert sym.flow is None
+    sym.pretrain(FakeStack(), steps=2, batch=4)
+    assert sym.flow is not None
+    assert isinstance(sym.flow, WeightFlow)
+
+
+def test_net_merge_sums_coefficients_of_equivalent_terms():
+    """Merging two equivalent terms must add their coefficients, not drop one.
+
+    The docstring says "the value does not change" -- dropping a term without
+    summing its coefficient into the survivor changes the value.
+    """
+    import sympy as sp
+    from space.sym.net import NetSym, WeightFlow
+
+    # Two channels both reach omega with weight 3.0; readout is all-ones,
+    # so the flattened expression is 6.0*omega.  If the flow merges them,
+    # the simplified form must still be 6.0*omega (one term, coefficient 6),
+    # not 3.0*omega (one term, coefficient 3 = value lost).
+    stack = weights(
+        ops=[[[[3.0, 0.0], [3.0, 0.0]], [[0.0, 0.0], [0.0, 0.0]]]],
+        names=["omega", "psi"],
+    )
+    sym = NetSym(weights=stack, flow=WeightFlow(3))
+    result = sym.simplify()
+    # The two channels produce identical nests (both omega(1)), so the
+    # expression is 6.0*omega(1) with one term -- no merge needed.  But if
+    # we make the nests different while keeping weights identical, the flow
+    # would merge them.  Let's instead directly test the merge path with
+    # two different nests carrying the same weights.
+    # Channel 0 -> omega weight 3, channel 1 -> psi weight 3.
+    stack2 = weights(
+        ops=[[[[3.0, 0.0], [0.0, 3.0]], [[0.0, 0.0], [0.0, 0.0]]]],
+        names=["omega", "psi"],
+    )
+    sym2 = NetSym(weights=stack2, flow=WeightFlow(3))
+    result2 = sym2.simplify()
+    # After merge: one term with coefficient 6.0 (3+3), not 3.0.
+    simplified_terms = result2.simplified_terms()
+    assert len(simplified_terms) == 1
+    # The surviving term's coefficient must be the sum of both.
+    import sympy as sp
+    coeff = sp.expand(result2.simplified).as_coeff_Mul()[0]
+    assert abs(float(coeff) - 6.0) < 1e-10, f"Expected coefficient 6.0, got {float(coeff)}"
+
+
+def test_net_handles_mixed_length_weight_slices():
+    """Terms with different-length weight slices must not crash ``_equivalent``.
+
+    A two-layer stack produces terms with weight slices of different lengths
+    (e.g. 5 elements for a two-layer path vs 3 for a one-layer path).
+    ``torch.stack`` would raise; the code must handle this gracefully.
+    """
+    from space.sym.net import NetSym, WeightFlow
+
+    # Two layers: some terms pass through both layers (longer slices),
+    # some through one (shorter slices).
+    stack = weights(
+        ops=[
+            [[[1.0, 0.0], [0.0, 1.0]], [[1.0, 0.0], [0.0, 1.0]]],
+            [[[1.0, 0.0], [0.0, 1.0]], [[1.0, 0.0], [0.0, 1.0]]],
+        ],
+        names=["omega", "psi"],
+    )
+    # The flow dimension won't match all slice lengths, but the code
+    # should handle mixed lengths gracefully (skip or return inf).
+    sym = NetSym(weights=stack, flow=WeightFlow(5))
+    # This must not raise.
+    result = sym.simplify()
+    assert result.simplified is not None

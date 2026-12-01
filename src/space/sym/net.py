@@ -140,8 +140,16 @@ class NetSym(Sym):
         self.tolerance = float(kwargs.get("tolerance") or self.threshold)
 
     def pretrain(self, stack=None, **kwargs):
-        """``net`` is the one variant that needs it; the rest are dummies."""
-        return pretrain(stack, **kwargs) if stack is not None else None
+        """``net`` is the one variant that needs it; the rest are dummies.
+
+        The learned flow is stored on the instance so a later
+        :meth:`simplify` reads the metric it learned.  Calling again is a
+        no-op once the flow exists.
+        """
+        if stack is None or self.flow is not None:
+            return self.flow
+        self.flow = pretrain(stack, **kwargs)
+        return self.flow
 
     def _equivalent(self, terms):
         """The term groups the flow puts in one equivalence class.
@@ -180,26 +188,31 @@ class NetSym(Sym):
 
         The app's rules apply first: they are the app's own equivalences, and
         the flow adds to them rather than replacing them.  A merged group
-        keeps one coefficient and one nest -- the surviving term's -- the way
-        the linear variant's basis shrink does, so the number of terms falls
-        and the value does not change.
+        keeps one nest -- the surviving term's -- but its coefficient is the
+        sum of the whole group, so the value of the expression does not change.
         """
         expr = self.equation()
         shrunk = self.apply_rules(expr)
         simplified, dropped = self.cancel_each(shrunk)
         # the surviving term of each group is the one whose weights the others
-        # were measured against, so the merged term is not an arbitrary pick
-        survivors, extra = set(), []
-        for group in self._equivalent(self.weighted_terms(simplified)):
+        # were measured against, so the merged term is not an arbitrary pick;
+        # the group's other coefficients fold into it rather than vanishing
+        weighted = self.weighted_terms(simplified)
+        extra, absorbed, replacement = [], set(), {}
+        for group in self._equivalent(weighted):
+            survivor = group[0]
+            replacement[id(survivor)] = sum((t.coefficient for t in group),
+                                            sp.Integer(0))
             for term in group[1:]:
-                survivors.add(term.nest)
+                absorbed.add(id(term))
                 extra.append(term)
         kept = [
-            t for t in self.weighted_terms(simplified)
-            if t.nest not in survivors
+            replacement.get(id(t), t.coefficient) * t.nest
+            for t in weighted
+            if id(t) not in absorbed
         ]
         return Result(
             expr=expr,
-            simplified=sp.Add(*[t.coefficient * t.nest for t in kept]),
+            simplified=sp.Add(*kept),
             dropped=tuple(dropped) + tuple(extra),
         )
