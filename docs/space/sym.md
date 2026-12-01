@@ -88,7 +88,28 @@ they travel by hand rather than through the config.
 
 `Stack.simplify()` runs after training and saves the equation and its simplified
 form as run artifacts next to the weight figures (`sym_equation`,
-`sym_simplified`).
+`sym_simplified`, and the per-term `sym_terms`).
+
+## The two notations
+
+Every expression renders two ways, and they are not derived from one another —
+`Result` carries both, because they answer different readers:
+
+| method | form | for |
+|---|---|---|
+| `equation()` / `simplified_equation()` | `str` | a log line or a diff |
+| `equation_latex()` / `simplified_latex()` | LaTeX | a report or a paper |
+| `equation_terms()` / `simplified_terms()` | `(coefficient, nest)` pairs | the term count |
+| `equation_terms_latex()` / `simplified_terms_latex()` | LaTeX, per term | a table of terms |
+
+`run_search.py` saves both notations of the equation and its simplification
+(`sym_equation`, `sym_equation_latex`, `sym_simplified`, `sym_simplified_latex`).
+
+A term's two fields are the coefficient and the operator nest — the split
+`as_coeff_Mul` makes — so `coefficient * nest` reproduces the term. The order is
+the whole contract: swapping them squares the operand, `1.75*omega` becomes
+`1.75*omega**2`, and anything reading `coefficient` (such as `residual()`)
+sums the wrong quantity.
 
 ## Files
 
