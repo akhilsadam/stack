@@ -115,8 +115,12 @@ def main():
     # operators cancelled.  Two strings, because the difference between them
     # is what the simplification did.
     equation = tokenizer.simplify(**cfg.get("sym", {}))
+    # ... in both notations, because the two answer different readers: the
+    # plain strings for a log or a diff, the LaTeX for a report or a paper
     run_manager.save_artifact("sym_equation", equation.equation())
+    run_manager.save_artifact("sym_equation_latex", equation.equation_latex())
     run_manager.save_artifact("sym_simplified", equation.simplified_equation())
+    run_manager.save_artifact("sym_simplified_latex", equation.simplified_latex())
     run_manager.save_artifact("sym_terms", equation.equation_terms())
 
     run_manager.finalize()

@@ -42,7 +42,13 @@ class Equation:
 
 @dataclass
 class Result:
-    """What a variant returns: the equation and its simplified form."""
+    """What a variant returns: the equation and its simplified form.
+
+    Both renderings of every expression live side by side: ``equation()`` for
+    plain text, ``equation_latex()`` for the LaTeX form a report or a paper
+    wants.  They describe the same expression, so a caller picks by purpose
+    rather than deriving one from the other.
+    """
 
     expr: sp.Expr
     simplified: sp.Expr
@@ -54,11 +60,25 @@ class Result:
     def simplified_equation(self) -> str:
         return str(self.simplified)
 
+    def equation_latex(self) -> str:
+        return sp.latex(self.expr)
+
+    def simplified_latex(self) -> str:
+        return sp.latex(self.simplified)
+
     def equation_terms(self) -> list:
         return terms(self.expr)
 
+    def equation_terms_latex(self) -> list:
+        return [sp.latex(term.coefficient * term.nest)
+                for term in self.equation_terms()]
+
     def simplified_terms(self) -> list:
         return terms(self.simplified)
+
+    def simplified_terms_latex(self) -> list:
+        return [sp.latex(term.coefficient * term.nest)
+                for term in self.simplified_terms()]
 
     def cancelled(self) -> int:
         """How many terms the threshold removed."""
@@ -70,9 +90,16 @@ class Result:
 
 
 def terms(expr) -> list:
-    """An expression as ``(coefficient, nest)`` pairs, in printed order."""
-    return [Equation(c, n) for n, c in
-            ((t, t.as_coeff_Mul()[1]) for t in sp.expand(expr).as_ordered_terms())
+    """An expression as ``(coefficient, nest)`` pairs, in printed order.
+
+    ``as_coeff_Mul`` splits a term at its leading number, which is what the
+    two fields mean -- and the order of that pair is the whole function: the
+    coefficient goes in ``coefficient`` and the nest in ``nest``, or the two
+    get multiplied back together as a square.
+    """
+    pairs = [(t.as_coeff_Mul()[0], t.as_coeff_Mul()[1]) for t in
+             sp.expand(expr).as_ordered_terms()]
+    return [Equation(c, n) for c, n in pairs
             if not c.as_coeff_Mul()[0].is_zero or c != 0]
 
 

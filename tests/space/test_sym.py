@@ -34,6 +34,38 @@ def test_equation_reports_the_stacks_terms():
         assert term in text
 
 
+def test_result_renders_the_equation_as_latex():
+    """The equation and its simplification render as LaTeX alongside str."""
+    import sympy as sp
+
+    stack = weights(
+        ops=[[[[0.5, 0.25, 1.0], [0.5, 0.0, 0.0]], [[0.25, 0.5, 0.0], [0.5, 0.25, 0.5]]]],
+        names=["omega", "psi", "lap"],
+    )
+    result = app(name="linear", weights=stack).simplify()
+    # a symbol the app named renders as its LaTeX name, not a bare word
+    assert r"\omega" in result.equation_latex()
+    assert r"\psi" in result.equation_latex()
+    # the two forms are the two renderings of the same expression
+    assert result.equation_latex() == sp.latex(result.expr)
+    assert result.simplified_latex() == sp.latex(result.simplified)
+
+
+def test_result_renders_each_term_as_latex():
+    """A term renders its coefficient and nest as one LaTeX string."""
+    import sympy as sp
+
+    stack = weights(
+        ops=[[[[0.5, 0.25, 1.0], [0.5, 0.0, 0.0]], [[0.25, 0.5, 0.0], [0.5, 0.25, 0.5]]]],
+        names=["omega", "psi", "lap"],
+    )
+    result = app(name="linear", weights=stack).simplify()
+    terms, tex_terms = result.equation_terms(), result.equation_terms_latex()
+    assert len(tex_terms) == len(terms)
+    for term, tex in zip(terms, tex_terms):
+        assert tex == sp.latex(term.coefficient * term.nest)
+
+
 def test_equation_carries_every_layers_weights():
     """A deeper layer's coefficient reaches the top term, not just the last."""
     import sympy as sp
@@ -120,3 +152,24 @@ def test_registry_rejects_an_unknown_variant():
     stack = weights(ops=[[[[0.5, 0.5]]]], names=["omega"])
     with pytest.raises(ValueError):
         app(name="nope", weights=stack)
+
+def test_terms_puts_the_coefficient_and_the_nest_in_the_right_fields():
+    """A term's fields hold what their names say, in both notations.
+
+    The reverse -- the nest inside ``coefficient`` -- squares the operand when
+    the two are multiplied back together, so a written ``1.75*omega`` reads as
+    ``1.75*omega**2``.
+    """
+    import sympy as sp
+
+    stack = weights(
+        ops=[[[[0.5, 0.25, 1.0], [0.5, 0.0, 0.0]], [[0.25, 0.5, 0.0], [0.5, 0.25, 0.5]]]],
+        names=["omega", "psi", "lap"],
+    )
+    result = app(name="linear", weights=stack).simplify()
+    by_nest = {str(t.nest): t for t in result.equation_terms()}
+    term = by_nest["omega"]
+    # the coefficient is the number, the nest is what it multiplies
+    assert float(term.coefficient) == 1.75
+    assert term.nest == sp.Symbol("omega")
+    assert str(term) == "1.75*omega"
