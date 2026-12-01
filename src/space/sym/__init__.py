@@ -27,11 +27,30 @@ from .rewrite import RewriteSym
 
 __all__ = [
     "Sym", "Result", "Equation", "LinearSym", "RewriteSym", "NetSym",
-    "WeightFlow", "pretrain", "make_sym",
+    "WeightFlow", "pretrain", "make_sym", "app_sym",
 ]
 
 
 _PRIMITIVE = (str, int, float, bool)
+
+
+def app_sym(path=None, **options):
+    """The sym options an app supplies, by dotted module path.
+
+    ``apps/<app>/_sym.py`` exports ``app_sym(**options)`` with the app's
+    symbols, rules, and operator names.  The module is named in the app's
+    config, so this package imports no app itself -- ``make_action`` takes its
+    adapter the same way.
+    """
+    if not path:
+        return dict(options)
+    module = import_module(path)
+    loader = getattr(module, "app_sym", None)
+    if loader is None:
+        raise ValueError(f"{path} does not supply app_sym")
+    # an option the app leaves unset (``None``) must not shadow what the caller
+    # passed -- the weight bundle above all
+    return {k: v for k, v in loader(**options).items() if v is not None}
 
 
 def make_sym(**options):
@@ -44,11 +63,15 @@ def make_sym(**options):
     ``make_action`` does, and only receives the parameters it declares.
     """
     defaults = OmegaConf.load(Path(__file__).with_name("config.yaml"))
+    # the app is named, not imported: its own loader runs first and the shared
+    # defaults then fill only what it left out
+    app = app_sym(options.pop("app", None), **options)
     # the app's own objects -- symbols, the rule pairs, the weight bundle --
-    # bypass OmegaConf, which cannot carry them; the shared defaults then fill
-    # only the keys the app left out
-    app = {k: v for k, v in options.items() if not isinstance(v, _PRIMITIVE)}
-    config = OmegaConf.merge(defaults, {k: v for k, v in options.items() if k not in app})
+    # bypass OmegaConf, which cannot carry them
+    objects = {k: v for k, v in app.items() if not isinstance(v, _PRIMITIVE)}
+    config = OmegaConf.merge(
+        defaults, {k: v for k, v in app.items() if k not in objects}
+    )
     name = config.get("name", "linear")
     try:
         module = import_module(f"{__package__}.{name}")
@@ -62,7 +85,8 @@ def make_sym(**options):
         and value.__module__ == module.__name__
     )
     known = signature(variant).parameters
-    # the app's objects win over the shared config's primitive of the same name
+    # the app's values win over the shared config's, objects and primitives
+    # alike; the config then fills only what the app left out
     kwargs = {key: config[key] for key in known if key in config and key not in app}
     kwargs.update({key: app[key] for key in known if key in app})
     return variant(**kwargs)

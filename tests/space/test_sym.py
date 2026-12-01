@@ -34,6 +34,31 @@ def test_equation_reports_the_stacks_terms():
         assert term in text
 
 
+def test_equation_carries_every_layers_weights():
+    """A deeper layer's coefficient reaches the top term, not just the last."""
+    import sympy as sp
+
+    # layer 0 puts ``2*omega`` on channel 0; layer 1 reads channel 0 through
+    # ``lap`` with weight 5, so the top term carries both, ``5 * 2 = 10``
+    stack = weights(
+        ops=[
+            [[[2.0, 0.0, 0.0], [0.0, 0.0, 0.0]], [[0.0, 0.0, 0.0], [0.0, 3.0, 0.0]]],
+            [[[0.0, 0.0, 5.0], [0.0, 0.0, 0.0]], [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]],
+        ],
+        names=["omega", "psi", "lap"],
+    )
+    coefficients = dict(
+        (str(t.as_coeff_Mul()[1]), float(t.as_coeff_Mul()[0]))
+        for t in sp.expand(app(name="linear", weights=stack).equation())
+        .as_ordered_terms()
+    )
+    assert coefficients.get("lap(omega)") == 10.0
+    # each term records the weights it came through, in stack order
+    recorded = [t for t in app(name="linear", weights=stack).flatten()
+                if str(t[1]) == "lap(omega)"]
+    assert recorded[0][2] == (2.0, 1.0, 5.0, 1.0, 1.0)
+
+
 def test_linear_cancels_an_operator_that_learned_nothing():
     stack = weights(
         ops=[[[[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]], [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]]],

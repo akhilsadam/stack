@@ -6,6 +6,9 @@ eval_steps: 4
 eval_rate: 1
 action:
   name: bptt
+sym:
+  name: linear
+  app: apps.qg_apost_bkm._sym
 grid: [1, 1, 64, 64]
 seed: 42
 seq_len: 3

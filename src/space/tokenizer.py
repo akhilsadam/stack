@@ -424,6 +424,43 @@ class Stack(nn.Module):
             "readout": self.readout.weight_tensor().cpu(),
         }
 
+    def sym(self, **options):
+        """The stack's simplifier, with the weights already collected.
+
+        The variant and its options come from the app's config, the way the
+        action's do -- see :func:`space.sym.make_sym`.  Without an app
+        supplying its own symbols and rules, the defaults are used.
+        """
+        from space.sym import make_sym
+
+        app = self.vocab_sym() if hasattr(self.vocab, "sym") else None
+        return make_sym(**{**(app or {}), "weights": self.collected_weights(), **options})
+
+    def pretrain(self, **options):
+        """What the variant needs before search -- a dummy for two of them.
+
+        Called by default before the search loop, the way the user asked: the
+        search entry point needs no knowledge of which variant is active,
+        because the simplifier itself decides whether there is anything to
+        learn.  Returns the learned model, or ``None``.
+        """
+        return self.sym(**options).pretrain(self, **options)
+
+    @torch.no_grad()
+    def simplify(self, **options):
+        """The stack's equation, and the equation simplified.
+
+        Companion of :meth:`plot_weights`: that one draws the weights, this one
+        says what they mean.  ``pretrain`` runs first when the variant needs
+        it, so a caller can call either method on its own.
+        """
+        sym = self.sym(**options)
+        return sym.simplify()
+
+    def vocab_sym(self):
+        """No app rules by default; an app may override this."""
+        return {}
+
     def _train(self, _eval, lr=1e-2, **kwargs):
         """Train the stack.
 

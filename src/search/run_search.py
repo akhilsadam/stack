@@ -84,6 +84,11 @@ def main():
     # RunManager's context manager patches plt.savefig, logging metrics and
     # stdout/stderr — the training loop needs no knowledge of any of it.
     with run_manager:
+        # ... every variant's pretraining, called by default.  ``linear`` and
+        # ``rewrite`` have nothing to learn, so the simplifier itself decides;
+        # the search loop stays unaware of which variant is active.
+        model = tokenizer.pretrain(**cfg.get("sym", {}))
+
         tokenizer._train(evaluator, **cfg)
 
     # Save final checkpoint
@@ -104,6 +109,15 @@ def main():
     run_manager.save_artifact("weights_matmul", tokenizer.plot_weights(version="matmul"))
     run_manager.save_artifact("weights_flow", tokenizer.plot_weights(version="flow"))
     run_manager.save_artifact("weights_projection", tokenizer.plot_weights(version="projection"))
+
+    # ... and the equation the weights spell, once simplified: the stack read
+    # as one expression over the app's own dictionary, with the redundant
+    # operators cancelled.  Two strings, because the difference between them
+    # is what the simplification did.
+    equation = tokenizer.simplify(**cfg.get("sym", {}))
+    run_manager.save_artifact("sym_equation", equation.equation())
+    run_manager.save_artifact("sym_simplified", equation.simplified_equation())
+    run_manager.save_artifact("sym_terms", equation.equation_terms())
 
     run_manager.finalize()
 

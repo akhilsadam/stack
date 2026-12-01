@@ -21,6 +21,7 @@ supplies the symbols and rules.
 
 from dataclasses import dataclass
 import sympy as sp
+import torch
 
 __all__ = ["Sym", "Result", "Equation"]
 
@@ -31,6 +32,9 @@ class Equation:
 
     coefficient: sp.Expr
     nest: sp.Expr
+    # the weight values behind the term, in stack order; empty when they were
+    # not recorded (a term built by hand, or one a rule rewrote)
+    weights: tuple = ()
 
     def __str__(self):
         return str(self.coefficient * self.nest)
@@ -79,10 +83,11 @@ class Sym:
     # linearly, which is what lets the flattened terms collect into a basis.
     linear = False
 
-    def __init__(self, weights, names, symbols=None, rules=(), threshold=1e-6,
+    def __init__(self, weights, names=None, symbols=None, rules=(), threshold=1e-6,
                  input=None, **kwargs):
         self.weights = weights
-        self.names = list(names)
+        # the name list defaults to the weight stack's own vocabulary
+        self.names = list(names) if names else list(getattr(weights, "names", []) or [])
         # a symbol is named; the ones the app leaves unnamed become operators
         self.symbols = {str(s): s for s in (symbols or ())}
         # ``linear``/``rewrite`` may arrive from the shared config as a name,
@@ -109,45 +114,88 @@ class Sym:
             return self.symbols[name]
         return self.operators.get(name, sp.Function(name))(arg)
 
-    def equation(self) -> sp.Expr:
-        """The whole stack flattened through the readout.
+    def flatten(self):
+        """Every term of the flattened stack as ``(coefficient, nest, weights)``.
 
         Each op contributes ``a * sum_t W_t * T_t(x) + b``.  A layer's channel
-        is carried as a list of ``(coefficient, bare nest)`` pairs rather than
-        as one expression, because a coefficient must never reach an operator's
-        argument: sympy pushes it inside the call, and a rule looking for
-        ``Lap(InvLap(x))`` then cannot match a term written
-        ``Lap(1.0*InvLap(x))``.  The expression is assembled once, at the end.
+        is carried as a list of pairs rather than as one expression, because a
+        coefficient must never reach an operator's argument: sympy pushes it
+        inside the call, and a rule looking for ``Lap(InvLap(x))`` then cannot
+        match a term written ``Lap(1.0*InvLap(x))``.  The expression is
+        assembled once, at the end.
+
+        The third element is the slice of weight values that produced the term
+        -- one per op it passes through, plus the read-out's -- so a variant
+        that measures weights rather than names has something to measure.
         """
         w = self.weights
         ops, scales, offsets = w.ops, w.scales, w.offsets
-        top = [((sp.Float(1.0), self.input),)] * w.chan_in
+        top = [((sp.Float(1.0), self.input, ()),)] * w.chan_in
         for layer in range(w.n_ops):
             W, a, b = ops[layer], scales[layer], offsets[layer]
             value = []
             for o in range(w.chan_out):
-                terms = [(sp.Float(float(b[o])), sp.Integer(1))]
+                terms = [(sp.Float(float(b[o])), sp.Integer(1), (float(a[o]),))]
                 for i in range(w.chan_in):
                     for t in range(w.n_terms):
                         coefficient = float(W[o, i, t]) * float(a[o])
                         if coefficient == 0:
                             continue
-                        for inner, nest in top[i]:
-                            # the nest is applied to the sub-nest's *argument*,
-                            # so the coefficient stays outside the operator
-                            terms.append((inner, self.token(self.names[t], nest)))
+                        # this layer's coefficient times the sub-term's, so a
+                        # deeper layer's weights are not lost on the way up --
+                        # and it stays outside the operator: a coefficient
+                        # inside a call would let sympy push it into the nest,
+                        # where no rule can match it
+                        slice_ = (float(W[o, i, t]), float(a[o]))
+                        for inner, nest, weights in top[i]:
+                            terms.append((coefficient * inner,
+                                          self.token(self.names[t], nest),
+                                          weights + slice_))
                 value.append(tuple(terms))
             top = value
         readout = w.readout
-        flat = [
-            (sp.Float(float(readout[o, k])) * coefficient, nest)
+        return [
+            (sp.Float(float(readout[o, k])) * coefficient, nest,
+             weights + (float(readout[o, k]),))
             for o in range(readout.shape[0])
             for k in range(min(len(top), readout.shape[1]))
-            for coefficient, nest in top[k]
+            for coefficient, nest, weights in top[k]
         ]
+
+    def equation(self) -> sp.Expr:
+        """The whole stack flattened through the readout."""
         # the outer ``Mul`` must stay ordinary: an opaque one blocks ``replace``
         # from descending into it, and then no rule can reach the nest inside
-        return sp.Add(*[coefficient * nest for coefficient, nest in flat])
+        return sp.Add(*[coefficient * nest
+                        for coefficient, nest, _ in self.flatten()])
+
+    def term_weights(self, terms):
+        """The weight vectors behind ``terms``, one tensor each.
+
+        A term's weights are the slice :meth:`flatten` recorded for it, in the
+        order the stack produced them.  Without a recorded slice -- a term the
+        rules rewrote, say -- there is nothing to measure.
+        """
+        return [torch.tensor(t.weights, dtype=torch.float64)
+                for t in terms if t.weights]
+
+    def weighted_terms(self, expr) -> list:
+        """The expression's terms, with their weights looked up from ``flatten``.
+
+        The equation loses the per-term weights when it is assembled, so a
+        term's slice is matched back by nest.  A nest no longer in the
+        flattened stack -- one the rules rewrote -- keeps an empty slice.
+        """
+        recorded = {}
+        for coefficient, nest, weights in self.flatten():
+            recorded.setdefault(nest, (coefficient, weights))
+        return [
+            Equation(coefficient, nest, recorded.get(nest, (coefficient, ()))[1])
+            for nest, coefficient in (
+                (t.as_coeff_Mul()[1], t.as_coeff_Mul()[0])
+                for t in sp.expand(expr).as_ordered_terms()
+            )
+        ]
 
     # ── the simplification ───────────────────────────────────────────
 
@@ -176,6 +224,24 @@ class Sym:
             else:
                 dropped.append(Equation(coefficient, nest))
         return sp.Add(*[c * n for n, c in merged.items()]), tuple(dropped)
+
+    def cancel_each(self, expr):
+        """Threshold each summand, without collecting anything.
+
+        The terms stay terms of a non-linear expression, so the expansion
+        must not chase a rewritten form the rules did not ask for, and two
+        nests are never merged just because they are spelled alike.
+        """
+        expanded = sp.expand(expr)
+        if expanded == expr or not self.threshold:
+            return expr, ()
+        kept, dropped = [], []
+        for term in expanded.as_ordered_terms():
+            coefficient, nest = term.as_coeff_Mul()
+            (kept if abs(float(coefficient)) > self.threshold else dropped).append(
+                Equation(coefficient, nest)
+            )
+        return sp.Add(*[t.coefficient * t.nest for t in kept]), tuple(dropped)
 
     def simplify(self) -> Result:
         expr = self.equation()
