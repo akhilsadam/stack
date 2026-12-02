@@ -11,6 +11,7 @@ __all__ = ["plot_weight_matmul"]
 def plot_weight_matmul(
     stack: WeightStack,
     path=None,
+    equation_latex=None,
 ):
 
     w = stack.ops
