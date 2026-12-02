@@ -13,7 +13,7 @@ def plot_weight_projection(stack: WeightStack, path=None):
     n_ops, chan_out, _, n_terms = stack.ops.shape
     const_w, const_v = stack.const_weights(), stack.const_values()
     weights = stack.ops * const_w[:, :, None, None]
-    readout = stack.readout # Cout Cin, averaged over its spatial axes
+    readout = stack.readout # Cout Cin, [spatial...]
     spatial = stack.readout_spatial
 
     values = torch.cat([weights.reshape(-1), const_w.reshape(-1), readout.reshape(-1)])
@@ -46,7 +46,7 @@ def plot_weight_projection(stack: WeightStack, path=None):
             label_box(ax, "1", -0.05, 0.75, fontsize=10.5)
 
     ax = figure.cell(slice(0, n_terms), n_ops)
-    draw_matrix_cell(ax, readout.contiguous().T, scale)
+    draw_matrix_cell(ax, readout.contiguous().transpose(0, 1), scale)
     ax.text(0.5, 1.06, "readout", ha="center", va="bottom", fontsize=10,
             transform=ax.transAxes)
     # for channel in range(readout.shape[1]):
