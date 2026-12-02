@@ -9,13 +9,7 @@ __all__ = ["plot_weight_projection"]
 
 
 def plot_weight_projection(stack: WeightStack, path=None, equation_latex=None):
-    """Draw every op and the readout with one shared color scale.
 
-    ``equation_latex`` is the simplified stack equation in LaTeX (no surrounding
-    ``$``); when given it is rendered as the figure's title in mathtext, so the
-    picture names the function the weights spell -- including the spatial
-    read-out's ``\\delta_{j,i}`` field symbols.
-    """
     n_ops, chan_out, _, n_terms = stack.ops.shape
     const_w, const_v = stack.const_weights(), stack.const_values()
     weights = stack.ops * const_w[:, :, None, None]
@@ -57,11 +51,6 @@ def plot_weight_projection(stack: WeightStack, path=None, equation_latex=None):
             transform=ax.transAxes)
 
     figure.fig.add_subplot(figure.grid[n_terms, n_ops]).set_axis_off()
-    if equation_latex:
-        # the equation names what the weights compute; wrap it in mathtext so
-        # the sympy ``\delta_{j,i}`` field symbols and operator nests render
-        # as math rather than as literal backslash text
-        figure.fig.suptitle(f"${equation_latex}$", fontsize=11, y=0.97)
-    else:
-        figure.fig.suptitle("Stack Weights", fontsize=13, y=0.97)
+    
+    figure.fig.suptitle("Stack Weights", fontsize=13, y=0.97)
     return finish(figure.fig, scale, values, path, horizontal=True)
