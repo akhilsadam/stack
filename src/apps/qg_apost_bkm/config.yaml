@@ -10,6 +10,7 @@ sym:
   name: linear
   app: apps.qg_apost_bkm._sym
 grid: [1, 1, 64, 64]
+readout: spatial
 seed: 42
 seq_len: 3
 chan: 2

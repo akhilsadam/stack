@@ -20,6 +20,10 @@ class WeightStack:
     # operator, which is what a stack with no arities always produced.
     arities: tuple[int, ...] = ()
     spatial: tuple[int, ...] = ()
+    # the read-out's own spatial axes, when it is a feature-learning mux: its
+    # matrix is ``(C_out, C_in, *spatial)`` and is averaged for the plots the
+    # same way a spatial op's is, with the grid shape kept for the caption.
+    readout_spatial: tuple[int, ...] = ()
 
     @property
     def n_ops(self):
@@ -57,8 +61,13 @@ def collect_weights(ops, scales, offsets, readout, names, arities=()) -> WeightS
     spatial = ops_t.shape[4:]
     if spatial:
         ops_t = ops_t.flatten(4).mean(-1)
+    readout_t = readout.detach().float().cpu()
+    readout_spatial = readout_t.shape[2:]
+    if readout_spatial:
+        readout_t = readout_t.flatten(2).mean(-1)
     return WeightStack(
         ops=ops_t, scales=scales.detach().float().cpu(), offsets=offsets.detach().float().cpu(),
-        readout=readout.detach().float().cpu(), names=list(names),
+        readout=readout_t, names=list(names),
         arities=tuple(arities), spatial=tuple(spatial),
+        readout_spatial=tuple(readout_spatial),
     )

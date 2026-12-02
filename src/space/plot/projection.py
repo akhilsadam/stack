@@ -13,11 +13,8 @@ def plot_weight_projection(stack: WeightStack, path=None):
     n_ops, chan_out, _, n_terms = stack.ops.shape
     const_w, const_v = stack.const_weights(), stack.const_values()
     weights = stack.ops * const_w[:, :, None, None]
-    readout = stack.readout # Cout Cin [spatial]
-    spatial = ()
-
-    if readout.dim() > 2:
-        spatial = readout.shape[2:]
+    readout = stack.readout # Cout Cin, averaged over its spatial axes
+    spatial = stack.readout_spatial
 
     values = torch.cat([weights.reshape(-1), const_w.reshape(-1), readout.reshape(-1)])
     scale = weight_scale(values)
