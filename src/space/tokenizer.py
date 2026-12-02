@@ -345,8 +345,13 @@ class Stack(nn.Module):
         return plot_stack(self.report(threshold=threshold), self.vocab.id_to_token.get, path=path)
 
     @torch.no_grad()
-    def plot_weights(self, path = None, version = "matmul"):
+    def plot_weights(self, path = None, version = "matmul", equation_latex = None):
         """The whole stack's weights, drawn.
+
+        ``equation_latex`` is the simplified stack equation in LaTeX; the
+        projection plot renders it as the figure's title in mathtext, so the
+        picture names the function the weights spell.  A plotter that does not
+        use it simply ignores the keyword.
 
         Three versions, all reading the same collected data:
 
@@ -367,7 +372,8 @@ class Stack(nn.Module):
             "flow": plot_weight_flow,
             "projection": plot_weight_projection,
         }[version]
-        return plotter(self.collected_weights(), path=path)
+        return plotter(self.collected_weights(), path=path,
+                       equation_latex=equation_latex)
 
     @torch.no_grad()
     def collected_weights(self):

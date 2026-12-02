@@ -324,15 +324,34 @@ class Sym:
                 value.append(tuple(terms))
             top = value
         readout = w.readout
-        # a feature-learning read-out carries a spatial field per channel pair;
-        # the equation is a scalar summary of the stack, so each pair enters as
-        # its spatial mean.  The weights themselves keep their field -- only the
-        # coefficient the equation reads off is collapsed.
-        if readout.dim() > 2:
-            readout = readout.flatten(2).mean(-1)
+        # a feature-learning read-out carries a *spatial field* per channel
+        # pair: R[o, k] is not one scalar but a map over space, so the output is
+        # ``sum_k R[o,k](x) * top[k](x)`` -- a per-pixel modulation, not a
+        # constant.  Collapsing it to a spatial mean would assert the output is
+        # ``sum_k mean(R[o,k]) * top[k]``, which is a different (and wrong)
+        # function for a spatial stack.
+        #
+        # So each spatial channel pair enters the equation as its own scalar
+        # *field* variable ``delta[o, k]`` (j the output channel, i the input
+        # feature): an indexed symbol standing for the per-pixel read-out
+        # coefficient.  The equation then reads ``delta[o,k] * <nest>``, which
+        # is exact for the spatial read-out and reduces to the plain scalar
+        # read-out when ``delta`` is spatially constant.  The field itself is
+        # what the projection plot draws as a heatmap.
+        spatial_readout = readout.dim() > 2
+        if spatial_readout:
+            # ``delta`` is a Greek letter; sympy's pretty-printer writes the
+            # LaTeX ``\delta_{o,k}`` when the base carries it, which is what
+            # the plot's mathtext renderer reads off the label.
+            delta = sp.IndexedBase(r"\delta")
         return [
-            (sp.Float(float(readout[o, k])) * coefficient, nest,
-             weights + (float(readout[o, k]),))
+            (
+                (delta[o, k] if spatial_readout
+                 else sp.Float(float(readout[o, k]))) * coefficient,
+                nest,
+                weights + (float(readout.flatten(2).mean(-1)[o, k])
+                           if spatial_readout else float(readout[o, k]),),
+            )
             for o in range(readout.shape[0])
             for k in range(min(len(top), readout.shape[1]))
             for coefficient, nest, weights in top[k]

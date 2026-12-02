@@ -106,15 +106,20 @@ def main():
     # stack as a left-to-right pipeline, and the projection one shows the
     # whole stack as a single table -- the terms down the page, the layers
     # across it.
+    # ... the equation the weights spell, once simplified: the stack read
+    # as one expression over the app's own dictionary, with the redundant
+    # operators cancelled.  Computed before the weight pictures so its LaTeX
+    # can title the projection plot -- the picture then names the function
+    # the weights spell, including the spatial read-out's ``\delta_{j,i}``.
+    equation = tokenizer.simplify(**cfg.get("sym", {}))
+
     run_manager.save_artifact("weights_matmul", tokenizer.plot_weights(version="matmul"))
     run_manager.save_artifact("weights_flow", tokenizer.plot_weights(version="flow"))
-    run_manager.save_artifact("weights_projection", tokenizer.plot_weights(version="projection"))
+    run_manager.save_artifact("weights_projection", tokenizer.plot_weights(
+        version="projection", equation_latex=equation.simplified_latex()))
 
-    # ... and the equation the weights spell, once simplified: the stack read
-    # as one expression over the app's own dictionary, with the redundant
-    # operators cancelled.  Two strings, because the difference between them
-    # is what the simplification did.
-    equation = tokenizer.simplify(**cfg.get("sym", {}))
+    # ... in both notations, because the two answer different readers: the
+    # plain strings for a log or a diff, the LaTeX for a report or a paper
     # ... in both notations, because the two answer different readers: the
     # plain strings for a log or a diff, the LaTeX for a report or a paper
     run_manager.save_artifact("sym_equation", equation.equation())

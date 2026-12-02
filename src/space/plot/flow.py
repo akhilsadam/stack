@@ -11,6 +11,7 @@ __all__ = ["plot_weight_flow"]
 def plot_weight_flow(
     stack: WeightStack,
     path=None,
+    equation_latex=None,
 ):
     from matplotlib.patches import FancyArrowPatch
 
