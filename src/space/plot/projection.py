@@ -16,7 +16,7 @@ def plot_weight_projection(stack: WeightStack, path=None):
     readout = stack.readout # Cout Cin, [spatial...]
     spatial = stack.readout_spatial
 
-    values = torch.cat([weights.reshape(-1), const_w.reshape(-1), readout.reshape(-1)])
+    values = torch.cat([weights.reshape(-1), const_w.reshape(-1)])
     scale = weight_scale(values)
     cell_w, cell_h, const_h, gap = 1.05, 0.78, 0.52, 0.22
     ro_w = cell_w + 0.55
