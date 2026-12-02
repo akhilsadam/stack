@@ -159,7 +159,7 @@ class SpatialReadoutMux(ReadoutMux):
     def __init__(self, chan, grid, chan_out=1):
         super().__init__(chan, grid, chan_out=chan_out)
         self.weights = nn.Parameter(
-            torch.ones(self.chan_out, chan, *self.spatial_shape) * 0.0001
+            2 * torch.rand(self.chan_out, chan, *self.spatial_shape) - 1
         )
 
     def forward(self, stack_in):

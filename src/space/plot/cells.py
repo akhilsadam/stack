@@ -27,7 +27,9 @@ def _tile(ax, xy, size, tensor, scale, font_size, fmt, edge, linewidth):
         # plot with imshow
         _ax = ax.inset_axes([x + 0.02 * width, y + 0.03 * height, width * 0.96, height * 0.94])
         im = _ax.imshow(tensor, cmap = scale.cmap)
-        ax.figure.colorbar(im, ax=ax)
+
+        cax = _ax.inset_axes([1.03, 0.0, 0.05, 1.0], transform=_ax.transAxes)
+        _ax.figure.colorbar(im, cax=cax)
         
 
 def draw_matrix_cell(ax, matrix: torch.Tensor, scale: Scale, font_size=6.5,

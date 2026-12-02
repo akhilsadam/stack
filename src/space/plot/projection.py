@@ -23,7 +23,7 @@ def plot_weight_projection(stack: WeightStack, path=None):
     figure = Figure(
         (2.1 + n_ops * (cell_w + gap) + ro_w, 1.6 + n_terms * (cell_h + 0.1) + const_h),
         n_terms + 1, n_ops + 1,
-        left=0.15, right=0.95, top=0.85, bottom=0.05,
+        left=0.15, right=0.90, top=0.85, bottom=0.05,
         wspace=gap / cell_w, hspace=0.1 / cell_h,
         height_ratios=[cell_h] * n_terms + [const_h],
         width_ratios=[cell_w] * n_ops + [ro_w],
@@ -47,17 +47,9 @@ def plot_weight_projection(stack: WeightStack, path=None):
 
     ax = figure.cell(slice(0, n_terms), n_ops)
     draw_matrix_cell(ax, readout.contiguous().transpose(0, 1), scale)
-    ax.text(0.5, 1.06, "readout", ha="center", va="bottom", fontsize=10,
+    ax.text(0.5, 1.00, "feature maps", ha="center", va="bottom", fontsize=10,
             transform=ax.transAxes)
-    # for channel in range(readout.shape[1]):
-    #     ax.text((channel + 0.5) / readout.shape[1], 1.03, f"ch{channel}",
-    #             ha="center", va="bottom", fontsize=9, color="0.3", transform=ax.transAxes)
 
     figure.fig.add_subplot(figure.grid[n_terms, n_ops]).set_axis_off()
     figure.fig.suptitle("Stack Weights", fontsize=13, y=0.97)
-
-    captions = [(stack.spatial, "layer"), (spatial, "feature maps")]
-    for i, (shape, text) in enumerate(filter(lambda item: item[0], captions)):
-        figure.fig.text(0.5, 0.935 - i * 0.035, text.format("x".join(map(str, shape))),
-                        ha="center", va="top", fontsize=8.5, color="0.35")
     return finish(figure.fig, scale, values, path, horizontal=True)
