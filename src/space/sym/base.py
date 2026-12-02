@@ -16,14 +16,15 @@ here, so a variant is one class attribute and at most one method.
 
 This module is solver-agnostic: it reads weights and names, and it never runs
 a solver.  ``space/tokenizer.py`` supplies the weights, ``apps/<app>/_sym.py``
-supplies the symbols and rules.
+supplies the rules -- written against a :class:`Context` this module derives
+from the vocabulary, so the app names a rule's operands the way the stack does.
 """
 
 from dataclasses import dataclass
 import sympy as sp
 import torch
 
-__all__ = ["Sym", "Result", "Equation"]
+__all__ = ["Sym", "Result", "Equation", "Context"]
 
 
 @dataclass
@@ -103,15 +104,128 @@ def terms(expr) -> list:
             if not c.as_coeff_Mul()[0].is_zero or c != 0]
 
 
+
+# a pass that never settles would hang the caller, so the loop is bounded; the
+# app's own rules are the only thing that can make it deep, and a bounded one
+# that hits the bound returns where it got to rather than raising
+_MAX_PASSES = 32
+
+# what a "constant" is, for the scaling homomorphism: a purely numeric
+# expression with no free symbols.  A symbol the app did not declare linear is
+# not a scalar however number-like it looks, so the exclusion is what keeps
+# ``L(c*x)`` from being pulled apart when ``c`` is a field the app means to
+# keep inside the operator.
+_SCALAR = sp.Wild("scalar", properties=[lambda expr: bool(expr.is_number)])
+
+
+def linearity_rules(ctx) -> list:
+    """The rules a linear-operator declaration derives, no pattern required.
+
+    An operator the app declared linear gets two rules -- distribute over a
+    sum, and pull a constant scalar out -- which are the homomorphism itself,
+    so an app declares ``linear=["lap"]`` once and never writes either rule.
+    The scalar is restricted to `_SCALAR`: a bare wildcard would let a rule
+    pull an input field out of an operator, which is not linearity and would
+    rewrite the number.
+    """
+    pairs = []
+    argument = sp.Wild("argument")
+    for name in sorted(ctx.linear_ops):
+        op = ctx.operators[name]
+        pairs.append((op(_SCALAR * argument), _SCALAR * op(argument)))
+        left, right = sp.Wild("left"), sp.Wild("right")
+        pairs.append((op(left + right), op(left) + op(right)))
+    return pairs
+
+
+def commutator_rules(ctx) -> list:
+    """The rules a commuting-pair declaration derives.
+
+    A pair the app did *not* declare to commute keeps its order: nothing is
+    emitted for it, because the swap it stands for is the one identity a
+    non-commuting pair does not have.  A pair the app did declare gets its
+    swap, so ``A(B(x))`` and ``B(A(x))`` collect into one term under
+    ``linear`` without the app writing the pair.
+    """
+    pairs = []
+    for pair in sorted(ctx.commutators, key=sorted):
+        first, second = sorted(pair)
+        if first not in ctx.operators or second not in ctx.operators:
+            continue
+        left, right = sp.Wild("left"), sp.Wild("right")
+        swapped = (ctx.operators[second](ctx.operators[first](left)),)
+        pairs.append((swapped[0], ctx.operators[first](ctx.operators[second](left))))
+    return pairs
+
+class Context:
+    """The vocabulary a rule set is written against.
+
+    ``ctx.omega`` is the symbol the vocabulary's arity-0 ``omega`` stands for,
+    ``ctx.lap`` the operator its arity-1 ``lap`` composes -- so an app writes
+    its rules in the names the stack trained on rather than restating them.
+    Everything is derived from the same weights, by the same arity rule that
+    builds the equation, so a rule's pattern matches the nest the equation
+    builds.
+
+    ``ctx.linear_ops`` and ``ctx.commutators`` record what the app declared
+    about them; both are read by :meth:`Sym.apply_rules` to derive the rules
+    that need no pattern, and neither is required.  They are named apart from
+    the variant's own ``linear`` flag so a context and a variant never mean
+    the same word two ways.
+    """
+
+    # not every name here is safe as an attribute (``and``, ``class``); the
+    # dictionaries carry them all, and attribute access is a convention for
+    # the ordinary ones.
+    def __init__(self, symbols=None, operators=None, linear=(), abelian=(), **extra):
+        self.symbols = dict(symbols or {})
+        self.operators = dict(operators or {})
+        # the operators the app declared linear: pull a constant out, and
+        # distribute over a sum.  A name absent from both is left alone, which
+        # is what lets the app declare only the ones it means.
+        self.linear_ops = frozenset(
+            name for name in (linear or ()) if name in self.operators
+        )
+        # the pairs the app declared to commute.  Order is irrelevant, so the
+        # pair is stored as a set and looked up either way.
+        self.commutators = set()
+        for left, right in (abelian or ()):
+            self.commutators.add(frozenset((left, right)))
+
+    def __getattr__(self, name):
+        try:
+            found = self.symbols.get(name) or self.operators.get(name)
+        except AttributeError:  # not yet populated during unpickling
+            raise AttributeError(name) from None
+        return found
+
+    def token(self, name):
+        """The object the name ``name`` stands for, or ``None`` if neither."""
+        return self.symbols.get(name) or self.operators.get(name)
+
+    def is_linear(self, name) -> bool:
+        """Whether the app declared this operator linear."""
+        return name in self.linear_ops
+
+    def commutes(self, left, right) -> bool:
+        """Whether the app declared these two operators to commute."""
+        return frozenset((left, right)) in self.commutators
+
+
 class Sym:
     """Weights and rules in, equation and simplification out."""
 
+
     # the variant's one declaration: whether the dictionary operators compose
     # linearly, which is what lets the flattened terms collect into a basis.
+    # All operators in the current vocabulary are linear, so coefficients can
+    # be propagated out of operator nests; that is why ``LinearSym`` is the
+    # default variant.  A future non-linear token (``square``, ``jacobian``)
+    # must be declared in ``NONLINEAR`` so this variant can fall back.
     linear = False
 
     def __init__(self, weights, names=None, symbols=None, rules=(), threshold=1e-6,
-                 input=None, **kwargs):
+                 input=None, linear=(), abelian=(), nonlinear=(), **kwargs):
         self.weights = weights
         # the name list defaults to the weight stack's own vocabulary
         self.names = list(names) if names else list(getattr(weights, "names", []) or [])
@@ -123,9 +237,13 @@ class Sym:
         self.arity = dict(zip(self.names, getattr(weights, "arities", ()) or ()))
         # a symbol is named; the ones the app leaves unnamed become operators
         self.symbols = {str(s): s for s in (symbols or ())}
-        # ``linear``/``rewrite`` may arrive from the shared config as a name,
-        # in which case there are no app rules to apply
-        self.rules = () if isinstance(rules, str) else list(rules or ())
+        # ``rules`` is either a list of ``(pattern, replacement)`` pairs or a
+        # callable handed the context -- see :meth:`Sym.context` -- that
+        # returns them.  ``linear``/``rewrite`` may arrive from the shared
+        # config as a name, in which case there are no app rules to apply.
+        self.rules = rules if callable(rules) else (
+            () if isinstance(rules, str) else list(rules or ())
+        )
         self.threshold = float(kwargs.get("threshold", threshold) or 0.0)
         # the carried stack: the app's input field, constant when the stack
         # starts as its default ones.
@@ -138,6 +256,21 @@ class Sym:
             name: sp.Symbol(name) for name in self.names
             if name not in self.symbols and not self.arity.get(name, 1)
         })
+        # what the app declared about its operators: which are linear, and
+        # which pairs commute.  ``linear`` as a bare boolean is the variant's
+        # own blanket assumption -- every operator linear -- and is kept
+        # separate from a name list so the two never collide.
+        self.linearity = [n for n in (linear or ()) if n in self.operators]
+        self.commutators = [
+            frozenset(pair) for pair in (abelian or ()) if len(pair) == 2
+        ]
+        if isinstance(linear, bool) and linear:
+            self.linearity = [n for n, a in self.arity.items() if a]
+        # the app may explicitly declare non-linear tokens; this is the
+        # negative declaration that lets ``LinearSym`` know to fall back
+        self.nonlinearity = frozenset(
+            name for name in (nonlinear or ()) if name in self.operators
+        )
 
     # ── the equation ─────────────────────────────────────────────────
 
@@ -236,10 +369,71 @@ class Sym:
 
     # ── the simplification ───────────────────────────────────────────
 
+    def context(self) -> Context:
+        """The vocabulary the rules are written against.
+
+        Built once per application, not per rule: the symbols and operators
+        are already singletons, so the context is a view over them rather than
+        a copy.  An app may declare which operators are linear and which pairs
+        commute alongside its rules; the app supplies them, and they default
+        to the declarations it made -- see ``linearity`` and ``commutators``.
+        """
+        return Context(
+            symbols=self.symbols,
+            operators=self.operators,
+            linear=self.linearity,
+            abelian=self.commutators,
+        )
+
     def apply_rules(self, expr) -> sp.Expr:
-        """The app's ``(pattern, replacement)`` pairs, outermost first."""
-        for pattern, replacement in self.rules:
-            expr = expr.replace(pattern, replacement, simultaneous=True)
+        """The app's rules, applied to a fixed point.
+
+        One pass, not two.  A rule set is either a list of pairs or a callable
+        handed the context, which is what lets a rule name ``ctx.omega`` and
+        ``ctx.lap`` rather than building a symbol to match one.  Its pairs,
+        the pairs the app's linearity declaration derives, and the pairs its
+        commuting declarations derive, are all applied outermost first in a
+        single loop until the expression stops changing -- so one rule's
+        output is another's input, which two separate passes never allowed,
+        and a homomorphism that needs a rewrite's result still runs.
+        """
+        ctx = self.context()
+        try:
+            pairs = self.rules(ctx) if callable(self.rules) else list(self.rules or [])
+        except (TypeError, AttributeError):
+            # the app's rule set references a name the vocabulary does not
+            # carry; skip it rather than crash
+            pairs = []
+        # a rule that names a symbol or operator the vocabulary does not
+        # carry can never match, so it is dropped before the loop rather than
+        # crashing on a ``None`` argument
+        known = set(ctx.symbols) | set(ctx.operators)
+
+        def _known(atom):
+            """Whether this atom names something the vocabulary carries."""
+            if isinstance(atom, sp.Wild):
+                # pattern variables are not vocabulary tokens
+                return True
+            if isinstance(atom, sp.Symbol):
+                return str(atom) in known
+            if isinstance(atom, sp.Function):
+                # an applied function's name is its class name, not its str
+                return atom.func.__name__ in known
+            return True
+
+        pairs = [
+            (pattern, replacement) for pattern, replacement in pairs
+            if all(_known(atom) for atom in sp.preorder_traversal(pattern))
+        ]
+        for derived in (linearity_rules(ctx), commutator_rules(ctx)):
+            pairs = pairs + list(derived or [])
+        # a rule applied forever never settles: the fixed point is the guard
+        for _ in range(_MAX_PASSES):
+            before = expr
+            for pattern, replacement in pairs:
+                expr = expr.replace(pattern, replacement, simultaneous=True)
+            if expr == before:
+                return expr
         return expr
 
     def cancel(self, expr, keep=False):

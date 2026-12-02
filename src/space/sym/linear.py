@@ -23,11 +23,34 @@ __all__ = ["LinearSym"]
 
 
 class LinearSym(Sym):
-    """Flatten the stack assuming linearity, then shrink the basis."""
+    """Flatten the stack assuming linearity, then shrink the basis.
+
+    This variant assumes every dictionary operator is linear -- which is why
+    coefficients can be propagated out of operator nests and terms collected
+    into a basis.  That is true of the current vocabulary: every operator is
+    linear, so the flattening is a sum of ``coefficient * nest`` terms and
+    the simplification is regrouping, not algebraic manipulation.
+
+    The ``LINEAR`` declaration in the app's ``_sym.py`` records which
+    operators this holds for; any operator not listed is still treated as
+    linear by this variant (that is the variant's contract).  When a future
+    vocabulary carries a non-linear token, the app should declare it in
+    ``NONLINEAR`` and this variant will fall back to :class:`RewriteSym`'s
+    behaviour rather than producing an incorrect result.
+    """
 
     linear = True
 
     def simplify(self) -> Result:
+        if not self.linear or self.nonlinearity:
+            from .rewrite import RewriteSym
+            return RewriteSym(
+                weights=self.weights, names=self.names,
+                rules=self.rules,
+                linear=self.linearity, abelian=self.commutators,
+                nonlinear=self.nonlinearity,
+                threshold=self.threshold,
+            ).simplify()
         expr = self.equation()
         shrunk = self.apply_rules(sp.expand(expr))
         simplified, dropped = self.cancel(shrunk)

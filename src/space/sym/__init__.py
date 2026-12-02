@@ -38,19 +38,29 @@ def app_sym(path=None, **options):
     """The sym options an app supplies, by dotted module path.
 
     ``apps/<app>/_sym.py`` exports ``app_sym(**options)`` with the app's
-    symbols, rules, and operator names.  The module is named in the app's
-    config, so this package imports no app itself -- ``make_action`` takes its
-    adapter the same way.
+    symbols, rules, and operator names.  If it does not, the module is
+    inspected for standard declarations -- ``rules``, ``LINEAR``/``linear``,
+    ``ABELIAN``/``abelian`` -- so an app directory carries no boilerplate.
+    The module is named in the app's config, so this package imports no app
+    itself -- ``make_action`` takes its adapter the same way.
     """
     if not path:
         return dict(options)
     module = import_module(path)
     loader = getattr(module, "app_sym", None)
-    if loader is None:
-        raise ValueError(f"{path} does not supply app_sym")
+    if loader is not None:
+        data = loader(**options)
+    else:
+        # boilerplate-free fallback: inspect the module for its declarations
+        data = {
+            "rules": getattr(module, "rules", ()),
+            "linear": getattr(module, "LINEAR", getattr(module, "linear", ())),
+            "abelian": getattr(module, "ABELIAN", getattr(module, "abelian", ())),
+            "nonlinear": getattr(module, "NONLINEAR", getattr(module, "nonlinear", ())),
+        }
     # an option the app leaves unset (``None``) must not shadow what the caller
     # passed -- the weight bundle above all
-    return {k: v for k, v in loader(**options).items() if v is not None}
+    return {k: v for k, v in {**data, **options}.items() if v is not None}
 
 
 def make_sym(**options):
