@@ -57,8 +57,7 @@ def plot_weight_projection(stack: WeightStack, path=None):
     figure.fig.suptitle("Stack Weights", fontsize=13, y=0.97)
 
     captions = [(stack.spatial, "layer"), (spatial, "feature maps")]
-    for i, (shape, name) in enumerate(filter(lambda item: item[0], captions)):
-        shape = "x".join(map(str, shape))
-        figure.fig.text(0.5, 0.935 - i * 0.035, f"{name} cells: mean over the {shape} field",
+    for i, (shape, text) in enumerate(filter(lambda item: item[0], captions)):
+        figure.fig.text(0.5, 0.935 - i * 0.035, text.format("x".join(map(str, shape))),
                         ha="center", va="top", fontsize=8.5, color="0.35")
     return finish(figure.fig, scale, values, path, horizontal=True)

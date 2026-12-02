@@ -32,7 +32,9 @@ def _tile(ax, xy, size, tensor, scale, font_size, fmt, edge, linewidth):
 
 def draw_matrix_cell(ax, matrix: torch.Tensor, scale: Scale, font_size=6.5,
                      fmt="{:+.2f}", edge="white", linewidth=0.6):
-    chan_out, chan_in = matrix.shape
+    # the first two axes are out/in channels; any trailing axes are a spatial
+    # field, and each channel pair's tile is then that field drawn as a heatmap
+    chan_out, chan_in = matrix.shape[:2]
     for k in range(chan_in):
         for o in range(chan_out):
             _tile(ax, (k / chan_in, 1 - (o + 1) / chan_out),

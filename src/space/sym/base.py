@@ -324,6 +324,12 @@ class Sym:
                 value.append(tuple(terms))
             top = value
         readout = w.readout
+        # a feature-learning read-out carries a spatial field per channel pair;
+        # the equation is a scalar summary of the stack, so each pair enters as
+        # its spatial mean.  The weights themselves keep their field -- only the
+        # coefficient the equation reads off is collapsed.
+        if readout.dim() > 2:
+            readout = readout.flatten(2).mean(-1)
         return [
             (sp.Float(float(readout[o, k])) * coefficient, nest,
              weights + (float(readout[o, k]),))
