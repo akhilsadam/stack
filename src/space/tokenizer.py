@@ -40,18 +40,9 @@ from .param import (
     OpParamV3,
     OpParamV4,
 )
-from .param.mux import ReadoutMux, SpatialReadoutMux
+from .param.mux import _READOUTS
 
 from .opt.GNA import GradNormAdam
-
-
-# the read-out mux, by name: the config picks the type, so the read-out can
-# become a spatial (feature-learning) mux later without touching the code
-_READOUTS = {
-    "ternary": ReadoutMux,
-    "spatial": SpatialReadoutMux,
-    "siren": SIRENReadoutMux,
-}
 
 
 def _readout_mux(kind):

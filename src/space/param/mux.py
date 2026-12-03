@@ -241,3 +241,11 @@ class SIRENReadoutMux(ReadoutMux):
         if w.device != stack_in.device or w.dtype != stack_in.dtype:
             w = w.to(device=stack_in.device, dtype=stack_in.dtype)
         return torch.einsum("ok...,bk...->bo...", w, stack_in)
+
+# the read-out mux, by name: the config picks the type, so the read-out can
+# become a spatial (feature-learning) mux later without touching the code
+_READOUTS = {
+    "ternary": ReadoutMux,
+    "spatial": SpatialReadoutMux,
+    "siren": SIRENReadoutMux,
+}
