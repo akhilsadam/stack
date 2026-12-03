@@ -40,20 +40,11 @@ from .param import (
     OpParamV3,
     OpParamV4,
 )
-from .param.mux import _READOUTS
+from .param.mux import _READOUTS, _readout_mux
 
 from .opt.GNA import GradNormAdam
 
 
-def _readout_mux(kind):
-    """The read-out mux class for a config name.
-
-    ``ternary`` is the plain signed-weight read-out; ``spatial`` is the
-    variant whose matrix varies over space.  The name is what the config
-    carries, so a different kind can be swapped in without changing the
-    call site.
-    """
-    return _READOUTS.get(str(kind).lower(), ReadoutMux)
 
 
 # the op's parameter set, by name: the config picks the mux, so the weights

@@ -249,3 +249,13 @@ _READOUTS = {
     "spatial": SpatialReadoutMux,
     "siren": SIRENReadoutMux,
 }
+
+def _readout_mux(kind):
+    """The read-out mux class for a config name.
+
+    ``ternary`` is the plain signed-weight read-out; ``spatial`` is the
+    variant whose matrix varies over space.  The name is what the config
+    carries, so a different kind can be swapped in without changing the
+    call site.
+    """
+    return _READOUTS.get(str(kind).lower(), ReadoutMux)
