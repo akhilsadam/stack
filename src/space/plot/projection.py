@@ -47,7 +47,7 @@ def plot_weight_projection(stack: WeightStack, path=None, equation_latex=None):
             label_box(ax, "1", -0.05, 0.75, fontsize=10.5)
 
     ax = figure.cell(slice(0, n_terms), n_ops)
-    draw_matrix_cell(ax, readout.contiguous(), scale, name='\delta', transpose=(readout.shape[0]==1))
+    draw_matrix_cell(ax, readout.contiguous(), scale, name=r'\delta', transpose=(readout.shape[0]==1))
 
     ax.text(0.5, 1.00, "feature maps", ha="center", va="bottom",
             fontsize=10, transform=ax.transAxes)

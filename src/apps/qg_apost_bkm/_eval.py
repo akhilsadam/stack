@@ -222,7 +222,7 @@ class Evaluator(nn.Module):
                 "Lx": 6.283185307179586 * grid_size/64,
                 "Ly": 6.283185307179586 * grid_size/64,
                 "precision": "float64",
-                "device": "cpu"
+                # "device": "cpu"
             },
             "time": {"dt": self.dt, "T": 0.001, "save_rate": 1000},
             "integrator": {"lms": "AB2", "ex": "Euler", "imex": "CN2", "split_bc": False},
