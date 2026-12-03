@@ -2,14 +2,14 @@ base_PDE: q psi jacobian neg q lap 0.0001 * +
 PDE: q lap 0.005 *
 init: <unk>
 dt: 0.10
-eval_steps: 10
+eval_steps: 30
 eval_rate: 1
 action:
   name: bptt
 sym:
   name: linear
   app: apps.qg_apost_bkm._sym
-grid: [1, 1, 128, 128]
+grid: [1, 1, 64, 64]
 # readout: spatial
 readout: siren
 seed: 86
