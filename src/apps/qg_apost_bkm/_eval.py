@@ -184,7 +184,6 @@ def build_vocab(**_kwargs) -> Vocab:
     tokens = [make_static_token(name, arity, func) for name, arity, func in token_specs]
     return Vocab(tokens=tokens, **_kwargs)
 
-
 class Evaluator(nn.Module):
     """Callable ``_eval`` backed by the ``qg`` spectral solver."""
 
@@ -273,6 +272,14 @@ class Evaluator(nn.Module):
     
         self.action_config = kwargs.get('action', {})
         self.action_generator = torch.Generator().manual_seed(seed)
+        self.action = make_action(
+            QGAction(self.solver, self.solver, self.dt, self.param.integrator),
+            steps=self.steps,
+            rate=self.eval_rate,
+            tau=self.dt,
+            generator=self.action_generator,
+            **self.action_config,
+        )
 
         # --- Precompute fixed grid fields ---
         y, x = torch.meshgrid(
@@ -307,13 +314,6 @@ class Evaluator(nn.Module):
     def rollout(solver, q, steps=1, dt=1.0):
         return QGAction(solver, solver, dt).trajectory(q, steps)
 
-    def make_action(self):
-        return make_action(
-            QGAction(self.closed_solver, self.base_solver, self.dt, self.param.integrator),
-            steps=self.steps, rate=self.eval_rate, tau=self.dt,
-            generator=self.action_generator, **self.action_config,
-        )
-
     def full_rollout(self):
         return self.rollout(self.closed_solver, self.q_phys[:, -1].detach(), self.steps, self.dt)[:, ::self.eval_rate]
 
@@ -328,12 +328,13 @@ class Evaluator(nn.Module):
         # get cloned caches & states
         self.base_solver = QG(self.base_param)
         self.closed_solver = QG(self.base_param)
+        self.action.action = self.make_qg_action()
         # we don't clone integrator caches, so operator will have some small-dt spinup error
 
         # rollout true and unclosed trajectories
         with torch.no_grad():
             q_target = self.rollout(self.solver, self.q_phys[:, -1], self.steps, self.dt)
-            self._target = q_target[:, ::self.eval_rate]
+            self._target = self.action.sample(q_target)
             self._base = self.rollout(self.base_solver, self.q_phys[:, -1], self.steps, self.dt)[:, -1]
         self.cache_explicit_opt = self.base_solver.operator
         
@@ -354,7 +355,7 @@ class Evaluator(nn.Module):
                 x=self.x, y=self.y,
                 dx_func=self.dx_func, dy_func=self.dy_func,
                 lap_func=self.lap_func, invlap_func=self.invlap_func, **kwargs
-            )[:,0,:,:] * self.dt # BHW
+            )[:,0,:,:] * self.dt # BHW, (v-pred ~= NN x-pred * dt) rather than (v-pred cond. on dt)
             pi_h = self.closed_solver.derivative.dealias(to_spectral(pi))
             return f + pi_h
 
@@ -370,7 +371,12 @@ class Evaluator(nn.Module):
 
     def loss(self, closure, **kwargs):
         self.update_operator(self.closed_solver, closure, kwargs)
-        self.action = self.make_action()
+        self.action.step = QGAction(
+            self.closed_solver,
+            self.base_solver,
+            self.dt,
+            self.param.integrator,
+        )
         return self.action(self.q_phys[:, -1].detach(), self._target)
 
     def metric(self, y_hat, y):
