@@ -5,8 +5,9 @@ from .base import Action
 
 
 class Adjoint(Action):
-    def __init__(self, step, steps, rate, tau):
+    def __init__(self, step, steps, rate, tau, rev_step=None):
         super().__init__(step=step, steps=steps, rate=rate, tau=tau)
+        self.rev_step = rev_step
 
     def _loss_grad_at(self, q_k, target_k, total_elems):
         pred = q_k.detach().requires_grad_(True)
