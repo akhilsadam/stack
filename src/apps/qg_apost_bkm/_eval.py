@@ -270,8 +270,10 @@ class Evaluator(nn.Module):
         self.base_param.mask = None
 
         self.solver = QG(self.param)
-        self.random_state()
-        
+    
+        self.action_config = kwargs.get('action', {})
+        self.action_generator = torch.Generator().manual_seed(seed)
+
         # --- Precompute fixed grid fields ---
         y, x = torch.meshgrid(
             torch.linspace(0, self.param.grid.Ly, self.param.grid.Ny, device=self.param.grid.device),
@@ -282,6 +284,7 @@ class Evaluator(nn.Module):
         self.register_buffer("y", y[None,None,...].expand(self.batch, -1, -1, -1))
 
         # --- Initial state vorticity ---
+        self.random_state()
         self.register_buffer("q", self.q_phys.detach().clone())
 
         # --- Precompute operators ---
@@ -299,9 +302,7 @@ class Evaluator(nn.Module):
         self.lap_func = lambda z: d2_scale * to_physical(self.closed_solver.derivative.laplacian * (to_spectral(z)))
         self.invlap_func = lambda z: to_physical(self.closed_solver.derivative.inv_laplacian * (to_spectral(z)))
 
-        self.action_config = kwargs.get('action', {})
-        self.action_generator = torch.Generator().manual_seed(seed)
-
+        
     @staticmethod
     def rollout(solver, q, steps=1, dt=1.0):
         return QGAction(solver, solver, dt).trajectory(q, steps)
@@ -318,11 +319,9 @@ class Evaluator(nn.Module):
 
     def random_state(self):
         """generate random vorticity data"""
-        q_phys = 4 * torch.rand(self.batch, self.param.grid.Ny, self.param.grid.Nx, device=self.solver.grid.kx.device) - 2
+        q_phys = 4 * torch.rand(self.batch, self.param.grid.Ny, self.param.grid.Nx, device=self.solver.derivative.device) - 2
         # keep the channel axis: the stack reads and writes (B, C, H, W), and
         # the plot's [0, 0] indexes batch and channel to reach the (H, W) field
-
-        print(q_phys.device, self.solver.grid.kx.device)
         self.q_phys = self.solver.nn_step(q_phys, n_steps=10000, dt=0.01) # BTCHW
         self.norm = torch.linalg.norm(self.q_phys[0])
         
