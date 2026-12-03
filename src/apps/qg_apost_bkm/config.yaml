@@ -1,7 +1,7 @@
-base_PDE: q psi jacobian neg q lap 0.005 * +
+base_PDE: q psi jacobian neg q lap 0.0001 * +
 PDE: q lap 0.005 *
 init: <unk>
-dt: 0.15
+dt: 0.10
 eval_steps: 10
 eval_rate: 1
 action:
