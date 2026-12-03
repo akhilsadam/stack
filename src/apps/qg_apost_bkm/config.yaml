@@ -4,7 +4,7 @@ init: <unk>
 dt: 0.05
 eval_steps: 10
 eval_rate: 1
-action
+action:
   name: bptt
 sym:
   name: linear
