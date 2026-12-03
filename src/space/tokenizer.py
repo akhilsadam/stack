@@ -50,6 +50,7 @@ from .opt.GNA import GradNormAdam
 _READOUTS = {
     "ternary": ReadoutMux,
     "spatial": SpatialReadoutMux,
+    "siren": SIRENReadoutMux,
 }
 
 

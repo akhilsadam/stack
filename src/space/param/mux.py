@@ -160,7 +160,7 @@ class SpatialReadoutMux(ReadoutMux):
     def __init__(self, chan, grid, chan_out=1):
         super().__init__(chan, grid, chan_out=chan_out)
         self.weights = nn.Parameter(
-            torch.randn(self.chan_out, chan, *self.spatial_shape) * 1e-7 + 0.001
+            torch.randn(self.chan_out, chan, *self.spatial_shape) * 0.001
         )
 
         # self.weights.scaling_factor = math.prod(self.spatial_shape)
@@ -169,4 +169,75 @@ class SpatialReadoutMux(ReadoutMux):
         w = self.weights
         if w.dtype != stack_in.dtype:
             w = w.to(stack_in.dtype)
+        return torch.einsum("ok...,bk...->bo...", w, stack_in)
+
+class TinySIREN(nn.Module):
+    """Compact sinusoidal coordinate network mapping (*spatial, D) -> (C_out, C_in)."""
+
+    def __init__(self, coords: torch.Tensor, c_in: int, c_out: int, hidden: int = 32, w0: float = 30.0):
+        super().__init__()
+        self.register_buffer("coords", coords)
+        self.w0 = w0
+        in_dim = coords.shape[-1]
+        out_dim = c_out * c_in
+        self.c_in = c_in
+        self.c_out = c_out
+        self.spatial_shape = coords.shape[:-1]
+
+        self.in_proj = nn.Linear(in_dim, hidden)
+        self.mid_proj = nn.Linear(hidden, hidden)
+        self.out_proj = nn.Linear(hidden, out_dim)
+
+        self._init_weights()
+
+    def _init_weights(self):
+        with torch.no_grad():
+            in_dim = self.in_proj.in_features
+            self.in_proj.weight.uniform_(-1.0 / in_dim, 1.0 / in_dim)
+            self.in_proj.bias.uniform_(-math.pi, math.pi)
+
+            bound = math.sqrt(6.0 / self.mid_proj.in_features) / self.w0
+            self.mid_proj.weight.uniform_(-bound, bound)
+            self.mid_proj.bias.zero_()
+
+            self.out_proj.weight.zero_()
+            self.out_proj.bias.zero_()
+
+    def forward(self) -> torch.Tensor:
+        h1 = torch.sin(self.w0 * self.in_proj(self.coords))
+        h2 = torch.sin(self.w0 * self.mid_proj(h1))
+        out = self.out_proj(h2)  # (*spatial, C_out * C_in)
+        perm = (*range(out.ndim - 1, out.ndim), *range(0, out.ndim - 1))
+        return out.reshape(*self.spatial_shape, self.c_out, self.c_in).permute(perm).contiguous()
+
+
+def _make_norm_coords(spatial_shape: tuple[int, ...], device, dtype) -> torch.Tensor:
+    axes = [
+        torch.linspace(-1.0, 1.0, size, device=device, dtype=dtype)
+        for size in spatial_shape
+    ]
+    mesh = torch.meshgrid(*axes, indexing="ij")
+    return torch.stack(mesh, dim=-1)
+
+class SIRENReadoutMux(ReadoutMux):
+    """A read-out whose matrix varies over space: ``(C_out, C_in, *spatial)``."""
+
+    SPATIAL = True
+
+    def __init__(self, chan, grid, chan_out=1, hidden: int = 32, w0: float = 30.0):
+        super().__init__(chan, grid, chan_out=chan_out)
+        self.shape = (self.chan_out, chan, *self.spatial_shape)
+
+        coords = _make_norm_coords(self.spatial_shape, device=None, dtype=torch.float32)
+        self.siren = TinySIREN(coords, c_in=chan, c_out=self.chan_out, hidden=hidden, w0=w0)
+        # self.weights.scaling_factor = math.prod(self.spatial_shape)
+
+    @property
+    def weights(self):
+        return self.siren()
+
+    def forward(self, stack_in):
+        w = self.siren()
+        if w.device != stack_in.device or w.dtype != stack_in.dtype:
+            w = w.to(device=stack_in.device, dtype=stack_in.dtype)
         return torch.einsum("ok...,bk...->bo...", w, stack_in)
