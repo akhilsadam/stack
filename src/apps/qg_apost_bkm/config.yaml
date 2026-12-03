@@ -1,4 +1,4 @@
-base_PDE: q psi jacobian neg q lap 0.005 * +
+base_PDE: q psi jacobian neg q lap 0.01 * +
 PDE: q lap 0.05 *
 init: <unk>
 dt: 0.001
@@ -9,8 +9,8 @@ action:
 sym:
   name: linear
   app: apps.qg_apost_bkm._sym
-grid: [1, 1, 128, 128]
 
+grid: [1, 1, 128, 128]
 readout: spatial
 # readout: siren
 
