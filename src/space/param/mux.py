@@ -207,9 +207,10 @@ class TinySIREN(nn.Module):
         h1 = torch.sin(self.w0 * self.in_proj(self.coords))
         h2 = torch.sin(self.w0 * self.mid_proj(h1))
         out = self.out_proj(h2)  # (*spatial, C_out * C_in)
-        perm = (*range(out.ndim - 1, out.ndim), *range(0, out.ndim - 1))
-        return out.reshape(*self.spatial_shape, self.c_out, self.c_in).permute(perm).contiguous()
-
+        n_spatial = len(self.spatial_shape)
+        reshaped = out.reshape(*self.spatial_shape, self.c_out, self.c_in)
+        perm = (n_spatial, n_spatial + 1, *range(n_spatial))
+        return reshaped.permute(perm).contiguous()
 
 def _make_norm_coords(spatial_shape: tuple[int, ...], device, dtype) -> torch.Tensor:
     axes = [
