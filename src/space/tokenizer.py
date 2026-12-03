@@ -8,6 +8,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from tqdm import tqdm
+
 import logging
 logging.basicConfig(
     level=logging.INFO,
@@ -482,7 +484,7 @@ class Stack(nn.Module):
         """
         opt = create_optimizer(self, torch.optim.Adam, lr)
 
-        for i in range(self._iter):
+        for i in tqdm(range(self._iter)):
             opt.zero_grad()
 
             self.reset_accum()
