@@ -503,7 +503,16 @@ class Sym:
         expr = self.equation()
         shrunk = self.apply_rules(expr)
         simplified, dropped = self.cancel(shrunk)
-        return Result(expr=expr, simplified=sp.expand(simplified), dropped=dropped)
+        simplified = sp.expand(simplified)
+        # factor the spatial read-out fields out: every term that shares a
+        # ``delta[o,k]`` collects under one instance of it, so the equation
+        # reads ``delta[0,0] * (c1*omega + c2*lap(omega)) + ...`` rather than
+        # repeating the field on every summand.  Non-spatial equations carry no
+        # ``delta`` atoms, so ``collect`` leaves them untouched.
+        deltas = sorted(simplified.atoms(sp.Indexed), key=str)
+        if deltas:
+            simplified = sp.collect(simplified, deltas)
+        return Result(expr=expr, simplified=simplified, dropped=dropped)
 
     # ── pretraining ──────────────────────────────────────────────────
 

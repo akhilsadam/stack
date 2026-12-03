@@ -6,7 +6,7 @@ from .style import Scale
 __all__ = ["draw_matrix_cell", "draw_value_cell", "label_box"]
 
 
-def _tile(ax, xy, size, tensor, scale, font_size, fmt, edge, linewidth):
+def _tile(ax, xy, size, tensor, scale, font_size, fmt, edge, linewidth, name, idx):
     from matplotlib.patches import Rectangle
     x, y = xy
     width, height = size
@@ -33,7 +33,7 @@ def _tile(ax, xy, size, tensor, scale, font_size, fmt, edge, linewidth):
         
 
 def draw_matrix_cell(ax, matrix: torch.Tensor, scale: Scale, font_size=6.5,
-                     fmt="{:+.2f}", edge="white", linewidth=0.6):
+                     fmt="{:+.2f}", edge="white", linewidth=0.6, name=''):
     # the first two axes are out/in channels; any trailing axes are a spatial
     # field, and each channel pair's tile is then that field drawn as a heatmap
     chan_out, chan_in = matrix.shape[:2]
@@ -41,7 +41,7 @@ def draw_matrix_cell(ax, matrix: torch.Tensor, scale: Scale, font_size=6.5,
         for o in range(chan_out):
             _tile(ax, (k / chan_in, 1 - (o + 1) / chan_out),
                   (1 / chan_in, 1 / chan_out), matrix[o, k], scale,
-                  font_size, fmt, edge, linewidth)
+                  font_size, fmt, edge, linewidth, name, r'{' + o + ',' + k + r'}')
 
 
 def draw_value_cell(ax, values, scale: Scale, font_size=6.5,
