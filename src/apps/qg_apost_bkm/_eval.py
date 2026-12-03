@@ -245,10 +245,10 @@ class Evaluator(nn.Module):
             "forcing": {
                 "function": "unscaled_cosine",
                 "A": -0.1,
-                "B": 2,
+                "B": 4,
                 "C": 0,
                 "D": 0.1,
-                "E": 2,
+                "E": 4,
                 "F": 0,
                 "G": 0,
                 "H": 0,
