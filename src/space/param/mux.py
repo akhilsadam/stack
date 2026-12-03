@@ -19,6 +19,7 @@ Shape conventions and the reasoning behind them: ``space/param/doc.md``.
 import math
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 from space.util import eps
 from space.report import MuxReport, select_channels
@@ -89,7 +90,7 @@ class TernaryMuxV4(Mux, nn.Module):
 
     def __init__(self):
         self._init_geometry()
-        self.weights = self._init_matrix(0.0001)
+        self.weights = self._init_matrix(0.001)
 
     def term_entropy(self, p):
         flat = p.reshape(p.shape[0], -1)
@@ -130,7 +131,7 @@ class ReadoutMux(nn.Module):
         self.chan = chan
         self.chan_out = chan_out
         self.spatial_shape = spatial_shape(grid)
-        self.weights = nn.Parameter(torch.ones(chan_out, chan) * 0.0001)
+        self.weights = nn.Parameter(torch.ones(chan_out, chan) * 0.001)
 
     def weight_tensor(self) -> torch.Tensor:
         """The read-out's matrix, ``(C_out, C_in)``."""
@@ -159,8 +160,10 @@ class SpatialReadoutMux(ReadoutMux):
     def __init__(self, chan, grid, chan_out=1):
         super().__init__(chan, grid, chan_out=chan_out)
         self.weights = nn.Parameter(
-            2 * torch.rand(self.chan_out, chan, *self.spatial_shape) - 1
+            torch.randn(self.chan_out, chan, *self.spatial_shape) * 0.001
         )
+
+        # self.weights.scaling_factor = math.prod(self.spatial_shape)
 
     def forward(self, stack_in):
         w = self.weights

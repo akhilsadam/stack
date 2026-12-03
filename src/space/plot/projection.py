@@ -28,9 +28,6 @@ def plot_weight_projection(stack: WeightStack, path=None, equation_latex=None):
         height_ratios=[cell_h] * n_terms + [const_h],
         width_ratios=[cell_w] * n_ops + [ro_w],
     )
-    
-    def _tex(label):
-        return f"${label}$" if "\\" in label else label
 
     for term, name in enumerate(stack.labels()[:-1]):
         first = None
@@ -41,7 +38,7 @@ def plot_weight_projection(stack: WeightStack, path=None, equation_latex=None):
                 ax.text(0.5, 1.06, str(op), ha="center", va="bottom", fontsize=10,
                         transform=ax.transAxes)
             first = first or ax
-        label_box(first, _tex(name), -0.05, 0.5, fontsize=10.5)
+        label_box(first, name, -0.05, 0.5, fontsize=10.5)
 
     for op in range(n_ops):
         ax = figure.cell(n_terms, op)
@@ -50,11 +47,9 @@ def plot_weight_projection(stack: WeightStack, path=None, equation_latex=None):
             label_box(ax, "1", -0.05, 0.75, fontsize=10.5)
 
     ax = figure.cell(slice(0, n_terms), n_ops)
-    draw_matrix_cell(ax, readout.contiguous().transpose(0, 1), scale)
-    # the read-out's feature maps are the spatial ``delta`` field: one scalar
-    # field per (output channel o, input feature k) pair, which is what the
-    # equation's ``\delta_{o,k}`` symbols stand for.
-    ax.text(0.5, 1.00, r"$\delta_{o,k}$ feature maps", ha="center", va="bottom",
+    draw_matrix_cell(ax, readout.contiguous(), scale, name='\delta', transpose=(readout.shape[0]==1))
+
+    ax.text(0.5, 1.00, "feature maps", ha="center", va="bottom",
             fontsize=10, transform=ax.transAxes)
 
     figure.fig.add_subplot(figure.grid[n_terms, n_ops]).set_axis_off()

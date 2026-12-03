@@ -165,9 +165,9 @@ def build_vocab(**_kwargs) -> Vocab:
         # ("v", 0, lambda stack, **kwargs: kwargs.get("v", 0.0)),
         # ("x", 0, lambda stack, **kwargs: kwargs.get("x", 0.0)),
         # ("y", 0, lambda stack, **kwargs: kwargs.get("y", 0.0)),
-        # ("dx", 1, lambda stack, **kwargs: kwargs.get("dx_func", lambda z: z)(stack[-1])),
-        # ("dy", 1, lambda stack, **kwargs: kwargs.get("dy_func", lambda z: z)(stack[-1])),
-        (r"\nabla^2", 1, lambda stack, **kwargs: kwargs.get("lap_func", lambda z: z)(stack[-1])),
+        # ("\delta_{x} dx", 1, lambda stack, **kwargs: kwargs.get("dx_func", lambda z: z)(stack[-1])),
+        # ("\delta_{y} dy", 1, lambda stack, **kwargs: kwargs.get("dy_func", lambda z: z)(stack[-1])),
+        (r"\delta^2 \nabla^2", 1, lambda stack, **kwargs: kwargs.get("lap_func", lambda z: z)(stack[-1])),
         # ("invlap", 1, lambda stack, **kwargs: kwargs.get("invlap_func", lambda z: z)(stack[-1])),
         # ("sqrt", 1, lambda stack, **kwargs: norm(stack[-1], lambda y: torch.sqrt(torch.abs(y)))),
         # ("cos", 1, lambda stack, **kwargs: norm(stack[-1], torch.cos)),
@@ -242,17 +242,17 @@ class Evaluator(nn.Module):
             },
             "flow": None,
             "forcing": None,
-            # "forcing": {
-            #     "function": "unscaled_cosine",
-            #     "A": -0.1,
-            #     "B": 2,
-            #     "C": 0,
-            #     "D": 0.1,
-            #     "E": 2,
-            #     "F": 0,
-            #     "G": 0,
-            #     "H": 0,
-            # }, 
+            "forcing": {
+                "function": "unscaled_cosine",
+                "A": -0.1,
+                "B": 2,
+                "C": 0,
+                "D": 0.1,
+                "E": 2,
+                "F": 0,
+                "G": 0,
+                "H": 0,
+            }, 
             "mask": {
                 "function": "circular",
                 "r": 0.628318530717959,  # pi/5
@@ -289,9 +289,14 @@ class Evaluator(nn.Module):
         dy_scale = self.param.grid.Ly / self.param.grid.Ny
         d2_scale = dx_scale**2 + dy_scale**2
 
-        self.dx_func = lambda z: to_physical(self.closed_solver.derivative.dx * (to_spectral(z)))
-        self.dy_func = lambda z: to_physical(self.closed_solver.derivative.dy * (to_spectral(z)))
-        self.lap_func = lambda z: to_physical(self.closed_solver.derivative.laplacian * (to_spectral(z)))
+        print(d2_scale)
+
+        # self.dx_func = lambda z: to_physical(self.closed_solver.derivative.dx * (to_spectral(z)))
+        # self.dy_func = lambda z: to_physical(self.closed_solver.derivative.dy * (to_spectral(z)))
+        # self.lap_func = lambda z: to_physical(self.closed_solver.derivative.laplacian * (to_spectral(z)))
+        self.dx_func = lambda z: dx_scale * to_physical(self.closed_solver.derivative.dx * (to_spectral(z)))
+        self.dy_func = lambda z: dy_scale * to_physical(self.closed_solver.derivative.dy * (to_spectral(z)))
+        self.lap_func = lambda z: d2_scale * to_physical(self.closed_solver.derivative.laplacian * (to_spectral(z)))
         self.invlap_func = lambda z: to_physical(self.closed_solver.derivative.inv_laplacian * (to_spectral(z)))
 
         self.action_config = kwargs.get('action', {})
