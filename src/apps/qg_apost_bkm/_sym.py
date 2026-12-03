@@ -6,6 +6,7 @@ def rules(ctx):
     out.append((ctx.lap(ctx.invlap(_w)), _w))
     out.append((ctx.invlap(ctx.lap(_w)), _w))
     out.append((ctx.lap(ctx.psi), ctx.omega))
+    
     return out
 
 

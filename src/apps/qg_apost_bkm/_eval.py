@@ -221,7 +221,7 @@ class Evaluator(nn.Module):
                 "Ny": grid_size,
                 "Lx": 6.283185307179586 * grid_size/64,
                 "Ly": 6.283185307179586 * grid_size/64,
-                "precision": "float64",
+                "precision": "float32",
                 "device": str(self.device), # todo make device stateless instead of passing it around
             },
             "time": {"dt": self.dt, "T": 0.001, "save_rate": 1000},
