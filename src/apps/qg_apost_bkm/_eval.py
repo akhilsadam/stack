@@ -321,6 +321,8 @@ class Evaluator(nn.Module):
         q_phys = 4 * torch.rand(self.batch, self.param.grid.Ny, self.param.grid.Nx, device=self.solver.grid.kx.device) - 2
         # keep the channel axis: the stack reads and writes (B, C, H, W), and
         # the plot's [0, 0] indexes batch and channel to reach the (H, W) field
+
+        print(q_phys.device, self.solver.grid.kx.device)
         self.q_phys = self.solver.nn_step(q_phys, n_steps=10000, dt=0.01) # BTCHW
         self.norm = torch.linalg.norm(self.q_phys[0])
         
