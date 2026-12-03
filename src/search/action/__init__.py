@@ -8,10 +8,11 @@ from omegaconf import OmegaConf
 from .adjoint import Adjoint
 from .base import Action
 from .bptt import BPTT
-from .flow import FlowMatching
-from .random_truncated import RandomTruncatedBPTT
-from .smt import SMT
-from .truncated import TruncatedBPTT
+from .bptt_flow import BPTTFlow
+# from .flow import FlowMatching
+# from .random_truncated import RandomTruncatedBPTT
+# from .smt import SMT
+# from .truncated import TruncatedBPTT
 
 
 def _resolve_action_cls(name: str) -> type[Action]:
@@ -54,9 +55,3 @@ def make_action(steps, rate, tau, generator=None, adapter=None, **options):
         return action_cls(**call_kwargs)
 
     return build
-
-
-__all__ = [
-    "Action", "Adjoint", "BPTT", "FlowMatching", "RandomTruncatedBPTT",
-    "SMT", "TruncatedBPTT", "make_action",
-]
