@@ -2,7 +2,7 @@ base_PDE: q psi jacobian neg q lap 0.005 * +
 PDE: q lap 0.05 *
 init: <unk>
 dt: 0.05
-eval_steps: 10
+eval_steps: 20
 eval_rate: 1
 action:
   name: bptt
