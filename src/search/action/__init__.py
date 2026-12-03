@@ -42,6 +42,7 @@ def make_action(steps, rate, tau, generator=None, adapter=None, **options):
         if key in accepted
     }
     has_step = "step" in accepted
+    has_rstep = "rev_step" in accepted
     has_residual = "residual" in accepted
 
     def build(current_adapter=adapter) -> Action:
@@ -50,6 +51,8 @@ def make_action(steps, rate, tau, generator=None, adapter=None, **options):
         call_kwargs = dict(static_kwargs)
         if has_step:
             call_kwargs["step"] = current_adapter.step
+        if has_rstep:
+            call_kwargs["rev_step"] = current_adapter.rev_step
         if has_residual:
             call_kwargs["residual"] = current_adapter.residual
         return action_cls(**call_kwargs)

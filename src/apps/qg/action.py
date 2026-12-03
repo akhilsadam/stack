@@ -30,3 +30,6 @@ class QGAction:
 
     def step(self, q):
         return self.advance(self.solver, q, self.dt)
+
+    def rev_step(self, q):
+        return self.advance(self.solver, q, -self.dt)

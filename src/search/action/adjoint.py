@@ -5,14 +5,8 @@ from .base import Action
 
 
 class Adjoint(Action):
-    def __init__(self, step, steps, rate, tau, reverse_step=None):
+    def __init__(self, step, steps, rate, tau):
         super().__init__(step=step, steps=steps, rate=rate, tau=tau)
-        self.reverse_step = reverse_step
-
-    def _backward_step(self, q_next):
-        if self.reverse_step is not None:
-            return self.reverse_step(q_next)
-        return self.step(q_next, -self.tau)
 
     def _loss_grad_at(self, q_k, target_k, total_elems):
         pred = q_k.detach().requires_grad_(True)
@@ -43,7 +37,7 @@ class Adjoint(Action):
 
         for k in range(self.steps - 1, -1, -1):
             with torch.no_grad():
-                q_k = self._backward_step(q_next)
+                q_k = self.rev_step(q_next)
 
             q_in = q_k.detach().requires_grad_(True)
             q_out = self.step(q_in)
