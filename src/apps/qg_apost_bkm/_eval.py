@@ -328,7 +328,6 @@ class Evaluator(nn.Module):
         # get cloned caches & states
         self.base_solver = QG(self.base_param)
         self.closed_solver = QG(self.base_param)
-        self.action.action = self.make_qg_action()
         # we don't clone integrator caches, so operator will have some small-dt spinup error
 
         # rollout true and unclosed trajectories
