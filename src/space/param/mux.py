@@ -172,7 +172,7 @@ class SpatialReadoutMux(ReadoutMux):
 
     def info_pen(self, x):
         y = x / torch.abs(x + 1e-9)
-        y = torch.round(y) # quantized
+        y = y + (torch.round(y) - y).detach() # quantized
 
         px = self.pool(x)
 
