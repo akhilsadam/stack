@@ -163,13 +163,17 @@ class SpatialReadoutMux(ReadoutMux):
             torch.randn(self.chan_out, chan, *self.spatial_shape) * 0.001
         )
 
+        self.pool = nn.Sequential(
+            nn.CircularPad2d(1),
+            nn.MaxPool2d(kernel_size=3, stride=1, padding=0),
+        )
+
         # self.weights.scaling_factor = math.prod(self.spatial_shape)
 
  
     @property
     def weights(self):
-        return F.tanh(self.un_weights)   
-
+        return F.tanh(self.pool(self.un_weights))
 
     def forward(self, stack_in):
         w = self.weights
