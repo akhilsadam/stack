@@ -171,12 +171,14 @@ class SpatialReadoutMux(ReadoutMux):
         # self.weights.scaling_factor = math.prod(self.spatial_shape)
 
     def info_pen(self, x):
+
         y = x / torch.abs(x + 1e-9)
-        y = y + (torch.round(y) - y).detach() # quantized
+        y = torch.round(y) # quantized
 
         px = self.pool(x)
 
-        (0.1 * (y-x).pow(2).mean()).backward(retain_graph=True)
+        if self.training:
+            (0.1 * (y - px).pow(2).mean()).backward(retain_graph=True)
 
     @property
     def weights(self):
