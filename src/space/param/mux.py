@@ -308,7 +308,8 @@ class AttentionReadoutMux(ReadoutMux):
         v = self.to_v(x_flat)
 
         # Queries modulated by per-position mean channel state: (B, N, C_out, D)
-        ctx = self.ctx_to_q(x_flat.mean(dim=2)).unsqueeze(2)  # (B, N, 1, D)
+        # Global channel context per batch: (B, 1, C_in) -> (B, 1, 1, D)
+        ctx = self.ctx_to_q(x_flat.mean(dim=1, keepdim=True)).unsqueeze(2)
         q = self.out_queries.unsqueeze(0).unsqueeze(0) + ctx  # (B, N, C_out, D)
 
         # Reshape for multi-head attention across the C_in tokens:
