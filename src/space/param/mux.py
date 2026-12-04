@@ -189,7 +189,7 @@ class SpatialReadoutMux(ReadoutMux):
     def forward(self, stack_in):
         w = self.weights
 
-        self.info_pen(w)
+        self.info_pen()
 
         if w.dtype != stack_in.dtype:
             w = w.to(stack_in.dtype)
