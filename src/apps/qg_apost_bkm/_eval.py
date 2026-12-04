@@ -334,6 +334,14 @@ class Evaluator(nn.Module):
             base_action = self.build_action(QGAction(self.base_solver, self.dt, self.param.integrator))
             self._base = base_action.rollout(self.q_phys[:, -1])[:, -1]
 
+
+        def check(name, x):
+            print(name, "finite:", torch.isfinite(x).all().item(), "max:", x.abs().max().item())
+
+        check("spin-up", self.q_phys[:, -1])
+        check("target", self._target)
+        print(torch.isfinite(self._target).transpose(0, 1).flatten(1).all(1))  # per frame
+
         self.cache_explicit_opt = self.base_solver.operator
         
     def get_fields(self, state):
