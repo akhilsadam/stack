@@ -8,7 +8,8 @@ from omegaconf import OmegaConf
 # from .adjoint import Adjoint
 from .base import Action
 from .bptt import BPTT
-from .bptt_flow import BPTT_Flow
+from .bptt_batch import BPTT_Batch
+# from .bptt_flow import BPTT_Flow
 # from .flow import FlowMatching
 # from .random_truncated import RandomTruncatedBPTT
 # from .smt import SMT
