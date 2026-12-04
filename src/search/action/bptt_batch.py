@@ -1,6 +1,8 @@
 import torch
 from .base import Action
 
+import logging
+logger = logging.getLogger(__name__)
 
 class BPTT_Batch(Action):
     def __init__(self, step, steps, rate, tau, batch_frames=2):
@@ -13,7 +15,7 @@ class BPTT_Batch(Action):
 
         t = torch.randint(nt - self.batch_frames, (1,)).item()
         x0 = target[:, t].detach()
-        
+
         a = self.rollout(x0, self.rate * self.batch_frames)
         b = target[:, t+1:t+self.batch_frames+1]
 
