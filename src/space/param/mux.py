@@ -212,7 +212,7 @@ class TinySIREN(nn.Module):
         perm = (n_spatial, n_spatial + 1, *range(n_spatial))
         wt = reshaped.permute(perm).contiguous()
 
-        wt = wt / torch.linalg.norm(wt)
+        # wt = wt / torch.linalg.norm(wt)
         return wt
 
 def _make_norm_coords(spatial_shape: tuple[int, ...], device, dtype) -> torch.Tensor:
