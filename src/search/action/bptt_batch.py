@@ -12,9 +12,19 @@ class BPTT_Batch(Action):
         nt = target.shape[1] # number of avail. times
 
         t = torch.randint(nt - self.batch_frames, (1,)).item()
-        a = self.rollout(target[:,t].detach(), self.rate * self.batch_frames)
+        x0 = target[:, t].detach()
+        
+        a = self.rollout(x0, self.rate * self.batch_frames)
+        b = target[:, t+1:t+self.batch_frames+1]
+
+        print("t =", t)
+        print("finite x0, target:", torch.isfinite(x0).all().item(), torch.isfinite(target).all().item())
+        print("matches initial:", x0.shape == initial.shape and torch.allclose(initial, target[:, 0]))
+        # max |value| at each solver step
+        print(a.detach().transpose(0, 1).flatten(1).abs().amax(1))
+
         # no need to reset as long as eval does it since we only call rollout once
-        b = target[:,t+1:t+self.batch_frames+1] # already sampled, removing start point
+        # already sampled, removing start point
         a = self.sample(a)[:,1:]
         return self.mse(a, b)
 
