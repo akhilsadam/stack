@@ -170,13 +170,23 @@ class SpatialReadoutMux(ReadoutMux):
 
         # self.weights.scaling_factor = math.prod(self.spatial_shape)
 
- 
+    def info_pen(self, x):
+        y = x / torch.abs(x + 1e-9)
+        y = torch.round(y) # quantized
+
+        px = self.pool(x)
+
+        (0.1 * (y-x).pow(2).mean()).backward(retain_graph=True)
+
     @property
     def weights(self):
-        return F.tanh(self.pool(self.un_weights))
+        return F.tanh(self.un_weights)
 
     def forward(self, stack_in):
         w = self.weights
+
+        self.info_pen(w)
+
         if w.dtype != stack_in.dtype:
             w = w.to(stack_in.dtype)
         return torch.einsum("ok...,bk...->bo...", w, stack_in)
