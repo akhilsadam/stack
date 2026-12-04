@@ -20,8 +20,13 @@ class Action(ABC):
     def rollout(self, initial, steps=None):
         frames = [initial[:, None]]
         q = initial
+        n0 = torch.linalg.norm(q)
         for _ in range(self.steps if steps is None else steps):
             q = self.step(q)
+            
+            if torch.linalg.norm(q) > 20 * n0:
+                q = F.tanh(q) # clamp
+
             frames.append(q[:, None])
         return torch.cat(frames, dim=1)
 
