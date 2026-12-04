@@ -172,7 +172,7 @@ class SpatialReadoutMux(ReadoutMux):
 
     def info_pen(self):
 
-        x = self.weights()
+        x = F.tanh(self.un_weights)
         w = torch.abs(x + 1e-9)
         y = x / w
         y = torch.round(y) * w # quantized
