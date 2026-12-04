@@ -15,8 +15,9 @@ sym:
   app: apps.qg_apost_bkm._sym
 
 grid: [1, 1, 128, 128]
+readout: ternary
 # readout: spatial
-readout: siren
+# readout: siren
 # readout: att
 
 seed: 86
