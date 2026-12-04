@@ -343,7 +343,6 @@ class Evaluator(nn.Module):
 
         check("spin-up", self.q_phys[:, -1])
         check("target", self._target)
-        print(torch.isfinite(self._target).transpose(0, 1).flatten(1).all(1))  # per frame
 
         self.cache_explicit_opt = self.base_solver.operator
         

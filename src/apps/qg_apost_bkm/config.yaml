@@ -8,8 +8,8 @@ eval_steps: 400
 eval_rate: 10
 action:
   # name: adjoint
-  name: bptt
-  # name: bptt_batch
+  # name: bptt
+  name: bptt_batch
 sym:
   name: linear
   app: apps.qg_apost_bkm._sym
