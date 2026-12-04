@@ -23,8 +23,8 @@ readout: siren
 
 seed: 86
 seq_len: 3
-chan: 1
-lr: 0.003
+chan: 3
+lr: 0.03
 _iter: 2000
 
 ## max seq len 12

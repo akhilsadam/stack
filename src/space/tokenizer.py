@@ -514,4 +514,4 @@ class Stack(nn.Module):
                     "step": i,
                 })
                 logger.info(f"\nIteration {i}: {self.detokenize()} {metrics}")
-                _eval.plot(z_hat_hard.detach(), z_hat.detach(), _eval.target, i, limit=not last)
+                _eval.plot(z_hat_hard.detach(), z_hat.detach(), _eval.target, i, limit = not last)
