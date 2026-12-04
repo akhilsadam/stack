@@ -246,17 +246,14 @@ class SIRENReadoutMux(ReadoutMux):
             w = w.to(device=stack_in.device, dtype=stack_in.dtype)
         return torch.einsum("ok...,bk...->bo...", w, stack_in)
 
+import math
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
 
 
 class AttentionReadoutMux(ReadoutMux):
-    """Input-adaptive read-out using channel attention per spatial location.
-
-    Treats each spatial point's ``C_in`` stack entries as tokens:
-    queries come from learnable output-channel queries (plus optional input
-    context), while keys and values come from projections of ``stack_in``.
-    Caches the adaptive weight tensor ``(B, C_out, C_in, *spatial)`` for
-    :meth:`weight_tensor`.
-    """
+    """Input-adaptive read-out using scaled dot-product attention over stack channels."""
 
     SPATIAL = True
 
@@ -270,98 +267,79 @@ class AttentionReadoutMux(ReadoutMux):
         dropout: float = 0.0,
     ):
         super().__init__(chan, grid, chan_out=chan_out)
-        # Drop static `nn.Parameter` weights since weights are dynamically generated
         del self.weights
 
         embed_dim = d_model if d_model is not None else max(chan, chan_out)
         if embed_dim % num_heads != 0:
-            raise ValueError("embed_dim must be divisible by num_heads")
+            raise ValueError(f"embed_dim ({embed_dim}) must be divisible by num_heads ({num_heads})")
 
         self.embed_dim = embed_dim
         self.num_heads = num_heads
         self.head_dim = embed_dim // num_heads
         self.dropout = dropout
 
-        # Project input stack channels into keys and values: (B, C_in, *spatial)
-        self.k_proj = nn.Conv1d(chan, embed_dim, kernel_size=1) if False else None
-        self.to_k = nn.Linear(chan, embed_dim)
-        self.to_v = nn.Linear(chan, embed_dim)
+        # Per-channel token projections across the C_in channels
+        self.in_proj = nn.Linear(1, embed_dim)
+        self.to_k = nn.Linear(embed_dim, embed_dim)
+        self.to_v = nn.Linear(embed_dim, embed_dim)
 
-        # Learnable queries per output channel + context adaptation from pooled/local features
+        # Learnable queries per output channel + pooled spatial context
         self.out_queries = nn.Parameter(torch.randn(chan_out, embed_dim) * 0.02)
         self.ctx_to_q = nn.Linear(chan, embed_dim)
-        self.out_proj = nn.Linear(embed_dim, 1)
+        self.weight_head = nn.Linear(embed_dim, 1)
 
         self._cached_weights: torch.Tensor | None = None
 
     def _compute_adaptive_weights(self, stack_in: torch.Tensor) -> torch.Tensor:
-        """Return adaptive weights of shape ``(B, C_out, C_in, *spatial)``."""
+        """Compute adaptive weights of shape ``(B, C_out, C_in, *spatial)``."""
         bsz, c_in = stack_in.shape[:2]
         spatial = stack_in.shape[2:]
         n_pos = math.prod(spatial) if spatial else 1
+        h = self.num_heads
+        d = self.head_dim
+        c_out = self.chan_out
 
-        # Flatten spatial axes -> (B, C_in, N) then permute to (B, N, C_in)
-        x_flat = stack_in.reshape(bsz, c_in, n_pos).transpose(1, 2)
+        # (B, C_in, N) -> (B, N, C_in)
+        x_bnk = stack_in.reshape(bsz, c_in, n_pos).transpose(1, 2)
 
-        # Keys & Values over the C_in channel tokens at each spatial position: (B, N, C_in, D)
-        k = self.to_k(x_flat)
-        v = self.to_v(x_flat)
+        # Embed each scalar channel value as a token: (B, N, C_in, E)
+        tok = self.in_proj(x_bnk.unsqueeze(-1))
 
-        # Queries modulated by per-position mean channel state: (B, N, C_out, D)
-        # Global channel context per batch: (B, 1, C_in) -> (B, 1, 1, D)
-        ctx = self.ctx_to_q(x_flat.mean(dim=1, keepdim=True)).unsqueeze(2)  # (B, 1, 1, D)
-        q = (self.out_queries.unsqueeze(0).unsqueeze(0) + ctx).expand(
-            bsz, n_pos, self.chan_out, self.embed_dim
-        )  # (B, N, C_out, D)
+        # Keys & values: (B, N, H, C_in, D)
+        k = self.to_k(tok).view(bsz, n_pos, c_in, h, d).permute(0, 1, 3, 2, 4)
+        v = self.to_v(tok).view(bsz, n_pos, c_in, h, d).permute(0, 1, 3, 2, 4)
 
-        # Reshape for multi-head attention across the C_in tokens:
-        # (B * N * H, C_out, d_head) and (B * N * H, C_in, d_head)
-        bnh = bsz * n_pos * self.num_heads
-        q_mh = (
-            q.reshape(bsz, n_pos, self.chan_out, self.num_heads, self.head_dim)
-            .permute(0, 1, 3, 2, 4)
-            .reshape(bnh, self.chan_out, self.head_dim)
-        )
-        k_mh = (
-            k.reshape(bsz, n_pos, c_in, self.num_heads, self.head_dim)
-            .permute(0, 1, 3, 2, 4)
-            .reshape(bnh, c_in, self.head_dim)
-        )
-        v_mh = (
-            v.reshape(bsz, n_pos, c_in, self.num_heads, self.head_dim)
-            .permute(0, 1, 3, 2, 4)
-            .reshape(bnh, c_in, self.head_dim)
-        )
+        # Global channel summary per batch: (B, C_in) -> (B, E)
+        global_ctx = self.ctx_to_q(x_bnk.mean(dim=1))
 
-        # Attention weights over input channels: (B * N * H, C_out, C_in)
-        scale = 1.0 / math.sqrt(self.head_dim)
-        attn_scores = torch.bmm(q_mh, k_mh.transpose(1, 2)) * scale
-        attn_probs = F.softmax(attn_scores, dim=-1)
+        # Queries per batch, spatial location, head, and output channel: (B, N, H, C_out, D)
+        q_base = self.out_queries.view(1, 1, c_out, h, d) + global_ctx.view(bsz, 1, 1, h, d)
+        q = q_base.expand(bsz, n_pos, c_out, h, d).permute(0, 1, 3, 2, 4)
+
+        # Attention scores over C_in tokens: (B, N, H, C_out, C_in)
+        scores = torch.einsum("bnhod,bnhkd->bnhok", q, k) / math.sqrt(d)
+        attn = F.softmax(scores, dim=-1)
         if self.dropout > 0.0 and self.training:
-            attn_probs = F.dropout(attn_probs, p=self.dropout)
+            attn = F.dropout(attn, p=self.dropout)
 
-        # Attended features per query & channel: (B * N * H, C_out, C_in, d_head)
-        attended = attn_probs.unsqueeze(-1) * v_mh.unsqueeze(1)
+        # Attended values per (B, N, C_out, C_in, H, D)
+        attended = torch.einsum("bnhok,bnhkd->bnokhd", attn, v)
+        attended_flat = attended.reshape(bsz, n_pos, c_out, c_in, self.embed_dim)
 
-        # Combine heads and project to scalar weight per (C_out, C_in): (B, N, C_out, C_in)
-        attended = (
-            attended.reshape(bsz, n_pos, self.num_heads, self.chan_out, c_in, self.head_dim)
-            .permute(0, 1, 3, 4, 2, 5)
-            .reshape(bsz, n_pos, self.chan_out, c_in, self.embed_dim)
-        )
-        w_flat = self.out_proj(attended).squeeze(-1)  # (B, N, C_out, C_in)
-
-        # Reshape back to (B, C_out, C_in, *spatial)
-        weights = w_flat.permute(0, 2, 3, 1).reshape(bsz, self.chan_out, c_in, *spatial)
-        return weights
+        # Project to scalar weight per (B, N, C_out, C_in) -> (B, C_out, C_in, *spatial)
+        w_bnok = self.weight_head(attended_flat).squeeze(-1)
+        return w_bnok.permute(0, 2, 3, 1).reshape(bsz, c_out, c_in, *spatial)
 
     def weight_tensor(self) -> torch.Tensor:
-        """Return the cached adaptive weight tensor ``(B, C_out, C_in, *spatial)``."""
+        """Return cached adaptive weight tensor ``(B, C_out, C_in, *spatial)`` or zeros."""
         if self._cached_weights is None:
-            device = self.out_queries.device
-            dtype = self.out_queries.dtype
             return torch.zeros(
-                1, self.chan_out, self.chan, *self.spatial_shape, device=device, dtype=dtype
+                1,
+                self.chan_out,
+                self.chan,
+                *self.spatial_shape,
+                device=self.out_queries.device,
+                dtype=self.out_queries.dtype,
             )
         return self._cached_weights.detach()
 
@@ -375,7 +353,6 @@ class AttentionReadoutMux(ReadoutMux):
 
     def channel_report(self, *args, **kwargs):
         w = self.weight_tensor()
-        # Average over batch and spatial axes -> (C_out, C_in), then transpose to (C_in, C_out)
         reduce_dims = (0, *range(3, w.ndim))
         w_mean = w.mean(dim=reduce_dims).t().contiguous()
         ids, ww, mask = select_channels(w_mean, None)
