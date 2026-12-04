@@ -35,7 +35,7 @@ def create_optimizer(model, optimizer, base_lr=1e-3):
     
     optimizer_list = [{"params": params, "lr": lr} for lr, params in param_groups.items()]
     
-    return optimizer(optimizer_list, eps=1e-12)
+    return optimizer(optimizer_list, eps=1e-14)
 
 import torch
 def logdet_si_loss(W, eps=1e-5):
