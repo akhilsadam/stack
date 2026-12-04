@@ -270,8 +270,8 @@ class Evaluator(nn.Module):
 
         self.base_param = self.param.copy()
         self.base_param.pde.rpn = self.base_pde
-        self.base_param.pde.penalty = 0.0
-        self.base_param.mask = None
+        # self.base_param.pde.penalty = 0.0
+        # self.base_param.mask = None
 
         self.solver = QG(self.param)
     
