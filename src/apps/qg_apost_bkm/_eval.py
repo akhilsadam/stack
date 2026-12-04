@@ -386,7 +386,8 @@ class Evaluator(nn.Module):
         return self.closed_action(self.q_phys[:, -1].detach(), self._target)
 
     def metric(self, y_hat, y):
-        return F.mse_loss(y_hat, y)
+        L = y_hat.shape[1]
+        return F.mse_loss(y_hat, y[:,:L])
 
     def plot(self, y_hat_hard, y_hat_soft, y, iter):
         y_hat_hard, y_hat_soft, y = (v[:, -1] for v in (y_hat_hard, y_hat_soft, y))  # final time
