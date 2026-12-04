@@ -15,6 +15,7 @@ class BPTT_Batch(Action):
         a = self.rollout(target[:,t].detach(), self.rate * self.batch_frames)
         # no need to reset as long as eval does it since we only call rollout once
         b = target[:,t:t+self.batch_frames] # already sampled
+        print(a.shape, b.shape, self.sample(a).shape)
 
         return self.mse(self.sample(a), b)
 
