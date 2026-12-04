@@ -200,6 +200,11 @@ class Stack(nn.Module):
             chan=self.chan, grid=self.grid
         )
 
+        self.pool = nn.Sequential(
+            nn.CircularPad2d(1),
+            nn.AvgPool2d(kernel_size=3, stride=1, padding=0),
+        )
+
         self.T0 = T0
         self.temp = nn.Parameter(torch.ones(self.vocab.seq_len))
         self.gate_temp = nn.Parameter(torch.tensor(1.0))
@@ -482,7 +487,7 @@ class Stack(nn.Module):
             w = x.abs().mean()
             y = x / w
             y = torch.round(y) * w # quantized
-            loss_quant = (y - x).pow(2).mean()
+            loss_quant = (y - self.pool(x)).pow(2).mean()
 
             # logger.debug(f"Loss target: {loss_target.item():.2e}, loss_entropy: {loss_entropy.item():.2e}, temp: {F.sigmoid(self.temp).mean().item():.2e}, loss gate: {loss_gate.item():.2e}")
             # NEW loss formulation
