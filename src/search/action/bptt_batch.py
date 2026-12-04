@@ -13,7 +13,7 @@ class BPTT_Batch(Action):
 
         t = torch.randint(nt - self.batch_frames, (1,))
         a = self.rollout(target[t].detach(), self.rate * self.batch_frames)
-        b = target[t:t+self.batch_frames] # already sampled
-        
+        b = target[:,t:t+self.batch_frames] # already sampled
+
         return self.mse(self.sample(a), b)
 
