@@ -386,46 +386,35 @@ class Evaluator(nn.Module):
         return F.mse_loss(y_hat, y)
 
     def plot(self, y_hat_hard, y_hat_soft, y, iter):
-        y_hat_hard, y_hat_soft, y = (v[:, -1] for v in (y_hat_hard, y_hat_soft, y)) # final time
+        y_hat_hard, y_hat_soft, y = (v[:, -1] for v in (y_hat_hard, y_hat_soft, y))  # final time
+
+        base_2d = self._base.detach().cpu()[0, 0]
+        soft_2d = y_hat_soft.detach().cpu()[0, 0]
+        hard_2d = y_hat_hard.detach().cpu()[0, 0]
+        dns_2d = y.detach().cpu()[0, 0]
+
+        panels = [
+            (f"Base ω ({self.steps}-step ULES)", base_2d),
+            ("soft closed ω (LES)", soft_2d),
+            ("hard closed ω (LES)", hard_2d),
+            ("DNS ω", dns_2d),
+            ("y - base", dns_2d - base_2d),
+            ("soft closure only (signal)", soft_2d - base_2d),
+            ("hard closure only (signal)", hard_2d - base_2d),
+            ("soft closure err", soft_2d - dns_2d),
+        ]
 
         fig, axs = plt.subplots(2, 4, figsize=(20, 10))
-        
-        im0 = axs[0,0].imshow(self._base.detach().cpu()[0,0], cmap=draw.cmap)
-        axs[0,0].set_title(f"Base ω ({self.steps}-step ULES)")
-        fig.colorbar(im0, ax=axs[0,0])
+        for ax, (title, arr) in zip(axs.flat, panels):
+            lim = float(arr.abs().max().item()) or 1.0
+            im = ax.imshow(arr, cmap=draw.cmap, vmin=-lim, vmax=lim)
+            ax.set_title(title)
+            fig.colorbar(im, ax=ax)
 
-        im1 = axs[0,1].imshow(y_hat_soft.detach().cpu()[0,0], cmap=draw.cmap)
-        axs[0,1].set_title("soft closed ω (LES)")
-        fig.colorbar(im1, ax=axs[0,1])
-        
-        im2 = axs[0,2].imshow(y_hat_hard.detach().cpu()[0,0], cmap=draw.cmap)
-        axs[0,2].set_title("hard closed ω (LES)")
-        fig.colorbar(im2, ax=axs[0,2])
-        
-        im3 = axs[0,3].imshow(y.detach().cpu()[0,0], cmap=draw.cmap)
-        axs[0,3].set_title("DNS ω")
-        fig.colorbar(im3, ax=axs[0,3])
-        
-        im4 = axs[1,0].imshow((y - self._base).cpu()[0,0], cmap=draw.cmap)
-        axs[1,0].set_title("y - base")
-        fig.colorbar(im4, ax=axs[1,0])
-
-        im5 = axs[1,1].imshow((y_hat_soft - self._base).detach().cpu()[0,0], cmap=draw.cmap)
-        axs[1,1].set_title("soft closure only (signal)")
-        fig.colorbar(im5, ax=axs[1,1])
-        
-        im6 = axs[1,2].imshow((y_hat_hard - self._base).detach().cpu()[0,0], cmap=draw.cmap)
-        axs[1,2].set_title("hard closure only (signal)")
-        fig.colorbar(im6, ax=axs[1,2])
-
-        im7 = axs[1,3].imshow((y_hat_soft - y).detach().cpu()[0,0], cmap=draw.cmap)
-        axs[1,3].set_title("soft closure err")
-        fig.colorbar(im7, ax=axs[1,3])
-
-        plt.suptitle(f'a-posteriori multi-step closure at it={iter} for {self.target_pde}')
+        plt.suptitle(f"a-posteriori multi-step closure at it={iter} for {self.target_pde}")
         plt.tight_layout()
         plt.savefig(f"y_hat_{iter}.png")
-        plt.close()
+        plt.close(fig)
 
         del y_hat_hard, y_hat_soft
         torch.cuda.empty_cache()
