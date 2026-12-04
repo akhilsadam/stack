@@ -170,17 +170,17 @@ class SpatialReadoutMux(ReadoutMux):
 
         # self.weights.scaling_factor = math.prod(self.spatial_shape)
 
-    def info_pen(self):
+    # def info_pen(self):
 
-        x = F.tanh(self.un_weights)
+    #     x = F.tanh(self.un_weights)
 
-        w = x.abs().mean()
-        y = x / w
-        y = torch.round(y) * w # quantized
+    #     w = x.abs().mean()
+    #     y = x / w
+    #     y = torch.round(y) * w # quantized
 
-        px = self.pool(x)
+    #     px = self.pool(x)
         
-        (0.1 * (y - px).pow(2).mean()).backward(retain_graph=True)
+    #     (0.1 * (y - px).pow(2).mean()).backward(retain_graph=True)
 
     @property
     def weights(self):
@@ -190,7 +190,7 @@ class SpatialReadoutMux(ReadoutMux):
         w = self.weights
 
         # self.info_pen()
-        # print(torch.max(self.un_weights.grad))
+        ((w * 0.1)**2).mean().backward(retain_graph=True)
 
         if w.dtype != stack_in.dtype:
             w = w.to(stack_in.dtype)
