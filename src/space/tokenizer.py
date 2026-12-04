@@ -485,7 +485,6 @@ class Stack(nn.Module):
             loss_quant = (y - px).pow(2).mean()
 
             # logger.debug(f"Loss target: {loss_target.item():.2e}, loss_entropy: {loss_entropy.item():.2e}, temp: {F.sigmoid(self.temp).mean().item():.2e}, loss gate: {loss_gate.item():.2e}")
-
             # NEW loss formulation
 
             loss = loss_target + 0.1 * loss_quant
