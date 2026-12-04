@@ -374,8 +374,9 @@ class Evaluator(nn.Module):
         return self._target
 
     def __call__(self, closure, _eval=False, **kwargs):
-        self.update_operator(self.closed_solver, closure, kwargs)
-        return self.closed_action.sample(self.closed_action.rollout(self.q_phys[:, -1]))
+        with torch.no_grad():
+            self.update_operator(self.closed_solver, closure, kwargs)
+            return self.closed_action.sample(self.closed_action.rollout(self.q_phys[:, -1]))
 
     def loss(self, closure, **kwargs):
         self.update_operator(self.closed_solver, closure, kwargs)
@@ -425,3 +426,6 @@ class Evaluator(nn.Module):
         plt.tight_layout()
         plt.savefig(f"y_hat_{iter}.png")
         plt.close()
+
+        del y_hat_hard, h_hat_soft
+        torch.cuda.empty_cache()
