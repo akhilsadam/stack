@@ -173,14 +173,14 @@ class SpatialReadoutMux(ReadoutMux):
     def info_pen(self):
 
         x = F.tanh(self.un_weights)
-        w = torch.abs(x + 1e-9)
+
+        w = x.abs().mean()
         y = x / w
-        y = torch.round(y) * w # quantized
+        y = y * w # quantized
 
         px = self.pool(x)
-
-        if self.training:
-            (0.1 * (y - px).pow(2).mean()).backward(retain_graph=True)
+        
+        (0.1 * (y - px).pow(2).mean()).backward(retain_graph=True)
 
     @property
     def weights(self):
