@@ -228,7 +228,7 @@ class SIRENReadoutMux(ReadoutMux):
 
     SPATIAL = True
 
-    def __init__(self, chan, grid, chan_out=1, hidden: int = 512, w0: float = 30.0):
+    def __init__(self, chan, grid, chan_out=1, hidden: int = 64, w0: float = 30.0):
         super().__init__(chan, grid, chan_out=chan_out)
         self.shape = (self.chan_out, chan, *self.spatial_shape)
 
