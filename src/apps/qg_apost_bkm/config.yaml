@@ -1,5 +1,5 @@
-base_PDE: q psi jacobian neg q lap 0.01 * +
-PDE: q lap 0.05 *
+base_PDE: q psi jacobian neg
+PDE: q lap 0.005 *
 init: <unk>
 dt: 0.001
 spinup_dt: 0.001
