@@ -4,8 +4,8 @@ init: <unk>
 dt: 0.001
 spinup_dt: 0.001
 spinup_T: 50
-eval_steps: 1000
-eval_rate: 10
+eval_steps: 5000
+eval_rate: 50
 action:
   # name: adjoint
   # name: bptt
