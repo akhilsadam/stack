@@ -484,10 +484,10 @@ class Stack(nn.Module):
             loss_gate = self.T(self.gate_temp).pow(2.0).mean()
 
             x = self.readout.weights
-            w = x.abs().mean()
-            y = x / w
-            y = torch.round(y) * w # quantized
-            loss_quant = (y - self.pool(x)).pow(2).mean()
+            # w = x.abs().mean()
+            # y = x / w
+            # y = torch.round(y) * w # quantized
+            loss_quant = (x - self.pool(x)).pow(2).mean()
 
             # logger.debug(f"Loss target: {loss_target.item():.2e}, loss_entropy: {loss_entropy.item():.2e}, temp: {F.sigmoid(self.temp).mean().item():.2e}, loss gate: {loss_gate.item():.2e}")
             # NEW loss formulation
