@@ -176,7 +176,7 @@ class SpatialReadoutMux(ReadoutMux):
 
         w = x.abs().mean()
         y = x / w
-        y = y * w # quantized
+        y = torch.round(y) * w # quantized
 
         px = self.pool(x)
         
@@ -189,7 +189,8 @@ class SpatialReadoutMux(ReadoutMux):
     def forward(self, stack_in):
         w = self.weights
 
-        self.info_pen()
+        # self.info_pen()
+        print(torch.max(un_weights.grad))
 
         if w.dtype != stack_in.dtype:
             w = w.to(stack_in.dtype)
