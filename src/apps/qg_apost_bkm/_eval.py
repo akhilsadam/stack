@@ -427,5 +427,5 @@ class Evaluator(nn.Module):
         plt.savefig(f"y_hat_{iter}.png")
         plt.close()
 
-        del y_hat_hard, h_hat_soft
+        del y_hat_hard, y_hat_soft
         torch.cuda.empty_cache()
