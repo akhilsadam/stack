@@ -478,7 +478,7 @@ class Stack(nn.Module):
             loss_temp = self.T(self.temp).pow(2.0).mean()
             loss_gate = self.T(self.gate_temp).pow(2.0).mean()
 
-            x = self.readout.weight
+            x = self.readout.weights
             w = x.abs().mean()
             y = x / w
             y = torch.round(y) * w # quantized
