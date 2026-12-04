@@ -196,6 +196,7 @@ class Evaluator(nn.Module):
         self.device = device
 
         self.batch = kwargs.get('grid', (1,1,64,64))[0]
+        self.test_steps = kwargs.get('test_steps', 1)
         self.steps = kwargs.get('eval_steps', 1)
         if not isinstance(self.steps, int) or self.steps < 1:
             raise ValueError('eval_steps must be a positive integer')
@@ -334,9 +335,11 @@ class Evaluator(nn.Module):
             q_target = target_action.rollout(self.q_phys[:, -1])
             self._target = target_action.sample(q_target)
 
+            self._test_target = target_action.rollout(self.q_phys[:, -1], self.test_steps)[:,-1]
+
             base_action = self.build_action(QGAction(self.base_solver, self.dt, self.param.integrator))
             self._base = base_action.rollout(self.q_phys[:, -1])[:, -1]
-
+            self._test_base = base_action.rollout(self.q_phys[:, -1], self.test_steps)[:, -1]
 
         def check(name, x):
             assert torch.isfinite(x).all().item(), f'{name} is not finite, likely CFL violation in spin-up'
@@ -389,13 +392,18 @@ class Evaluator(nn.Module):
         L = y_hat.shape[1]
         return F.mse_loss(y_hat, y[:,:L])
 
-    def plot(self, y_hat_hard, y_hat_soft, y, iter):
-        y_hat_hard, y_hat_soft, y = (v[:, -1] for v in (y_hat_hard, y_hat_soft, y))  # final time
+    def plot(self, y_hat_hard, y_hat_soft, y, iter, limit):
+        y_hat_hard, y_hat_soft = (v[:, -1] for v in (y_hat_hard, y_hat_soft))  # final time
 
-        base_2d = self._base.detach().cpu()[0, 0]
+        if limit:
+            base_2d = self._test_base.detach().cpu()[0, 0]
+            dns_2d = self._test_target.detach().cpu()[0, 0]
+        else:
+            base_2d = self._base.detach().cpu()[0, 0]
+            dns_2d = y[:,-1].detach().cpu()[0, 0]
+
         soft_2d = y_hat_soft.detach().cpu()[0, 0]
         hard_2d = y_hat_hard.detach().cpu()[0, 0]
-        dns_2d = y.detach().cpu()[0, 0]
 
         panels = [
             (f"Base ω ({self.steps}-step ULES)", base_2d),
