@@ -159,11 +159,17 @@ class SpatialReadoutMux(ReadoutMux):
 
     def __init__(self, chan, grid, chan_out=1):
         super().__init__(chan, grid, chan_out=chan_out)
-        self.weights = nn.Parameter(
+        self.un_weights = nn.Parameter(
             torch.randn(self.chan_out, chan, *self.spatial_shape) * 0.001
         )
 
         # self.weights.scaling_factor = math.prod(self.spatial_shape)
+
+ 
+    @property
+    def weights(self):
+        return F.tanh(self.un_weights)   
+
 
     def forward(self, stack_in):
         w = self.weights
@@ -238,10 +244,10 @@ class SIRENReadoutMux(ReadoutMux):
 
     @property
     def weights(self):
-        return self.siren()
+        return F.tanh(self.siren())
 
     def forward(self, stack_in):
-        w = self.siren()
+        w = self.weights
         if w.device != stack_in.device or w.dtype != stack_in.dtype:
             w = w.to(device=stack_in.device, dtype=stack_in.dtype)
         return torch.einsum("ok...,bk...->bo...", w, stack_in)
