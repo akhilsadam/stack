@@ -16,7 +16,8 @@ sym:
 
 grid: [1, 1, 128, 128]
 # readout: spatial
-readout: siren
+# readout: siren
+readout: att
 
 seed: 86
 seq_len: 3

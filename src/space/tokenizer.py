@@ -491,9 +491,10 @@ class Stack(nn.Module):
             opt.step()
 
             # Log metrics via RunManager
-            if (i % 100 == 0 or i == self._iter - 1):
-                z_hat = _eval(self.forward)
-                z_hat_hard = _eval(self.forward, _eval=True)
+            last = (i == self._iter - 1)
+            if (i % 100 == 0 or last):
+                z_hat = _eval(self.forward, limit = !last)
+                z_hat_hard = _eval(self.forward, _eval=True, limit = !last)
                 loss_soft = _eval.metric(z_hat, _eval.target)
                 loss_hard = _eval.metric(z_hat_hard, _eval.target)
 
