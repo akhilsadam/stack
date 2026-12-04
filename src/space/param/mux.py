@@ -190,7 +190,7 @@ class SpatialReadoutMux(ReadoutMux):
         w = self.weights
 
         # self.info_pen()
-        print(torch.max(self.un_weights.grad))
+        # print(torch.max(self.un_weights.grad))
 
         if w.dtype != stack_in.dtype:
             w = w.to(stack_in.dtype)

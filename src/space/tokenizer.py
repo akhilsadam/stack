@@ -487,7 +487,7 @@ class Stack(nn.Module):
             loss = loss_target + b * loss_entropy + c * loss_temp + 1e-4 * loss_gate
 
             loss.backward()
-
+            print(f"un_weights.grad: {self.readout.un_weights.grad}")
             opt.step()
 
             # Log metrics via RunManager
