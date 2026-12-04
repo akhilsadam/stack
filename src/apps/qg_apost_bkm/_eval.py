@@ -339,7 +339,7 @@ class Evaluator(nn.Module):
 
 
         def check(name, x):
-            print(name, "finite:", torch.isfinite(x).all().item(), "max:", x.abs().max().item())
+            assert torch.isfinite(x).all().item(), f'{name} is not finite, likely CFL violation in spin-up'
 
         check("spin-up", self.q_phys[:, -1])
         check("target", self._target)
