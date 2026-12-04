@@ -355,7 +355,11 @@ class AttentionReadoutMux(ReadoutMux):
     def weight_tensor(self) -> torch.Tensor:
         """Return the cached adaptive weight tensor ``(B, C_out, C_in, *spatial)``."""
         if self._cached_weights is None:
-            raise RuntimeError("No cached weight_tensor available; run forward() first.")
+            device = self.out_queries.device
+            dtype = self.out_queries.dtype
+            return torch.zeros(
+                1, self.chan_out, self.chan, *self.spatial_shape, device=device, dtype=dtype
+            )
         return self._cached_weights.detach()
 
     def forward(self, stack_in: torch.Tensor) -> torch.Tensor:
