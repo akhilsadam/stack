@@ -165,7 +165,7 @@ class SpatialReadoutMux(ReadoutMux):
 
         self.pool = nn.Sequential(
             nn.CircularPad2d(1),
-            nn.MaxPool2d(kernel_size=3, stride=1, padding=0),
+            nn.AvgPool2d(kernel_size=3, stride=1, padding=0),
         )
 
         # self.weights.scaling_factor = math.prod(self.spatial_shape)
