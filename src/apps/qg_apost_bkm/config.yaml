@@ -21,7 +21,7 @@ readout: siren
 
 seed: 86
 seq_len: 3
-chan: 4
+chan: 1
 lr: 0.003
 _iter: 2000
 
