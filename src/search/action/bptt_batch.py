@@ -11,11 +11,10 @@ class BPTT_Batch(Action):
         
         nt = target.shape[1] # number of avail. times
 
-        t = torch.randint(nt - self.batch_frames - 1, (1,)).item()
+        t = torch.randint(nt - self.batch_frames, (1,)).item()
         a = self.rollout(target[:,t].detach(), self.rate * self.batch_frames)
         # no need to reset as long as eval does it since we only call rollout once
-        b = target[:,t:t+self.batch_frames+ 1] # already sampled, includes start point
-        print(a.shape, b.shape, self.sample(a).shape)
-
-        return self.mse(self.sample(a), b)
+        b = target[:,t+1:t+self.batch_frames+1] # already sampled, removing start point
+        a = self.sample(a)[:,1:]
+        return self.mse(a, b)
 

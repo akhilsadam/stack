@@ -2,7 +2,7 @@ base_PDE: q psi jacobian neg q lap 0.01 * +
 PDE: q lap 0.05 *
 init: <unk>
 dt: 0.001
-eval_steps: 400
+eval_steps: 40
 eval_rate: 10
 action:
   # name: adjoint
