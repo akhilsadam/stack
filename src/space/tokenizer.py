@@ -478,16 +478,24 @@ class Stack(nn.Module):
             loss_temp = self.T(self.temp).pow(2.0).mean()
             loss_gate = self.T(self.gate_temp).pow(2.0).mean()
 
-            logger.debug(f"Loss target: {loss_target.item():.2e}, loss_entropy: {loss_entropy.item():.2e}, temp: {F.sigmoid(self.temp).mean().item():.2e}, loss gate: {loss_gate.item():.2e}")
+            x = self.readout.weight
+            w = x.abs().mean()
+            y = x / w
+            y = torch.round(y) * w # quantized
+            loss_quant = (y - px).pow(2).mean()
+
+            # logger.debug(f"Loss target: {loss_target.item():.2e}, loss_entropy: {loss_entropy.item():.2e}, temp: {F.sigmoid(self.temp).mean().item():.2e}, loss gate: {loss_gate.item():.2e}")
 
             # NEW loss formulation
-            converged = (loss_target < 1e-6)
-            b = 0 # 1 if converged else 0
-            c = 0 #1e-4 if converged else 0
-            loss = loss_target + b * loss_entropy + c * loss_temp + 1e-4 * loss_gate
+
+            loss = loss_target + 0.1 * loss_quant
+
+            # converged = (loss_target < 1e-6)
+            # b = 0 # 1 if converged else 0
+            # c = 0 #1e-4 if converged else 0
+            # loss = loss_target + b * loss_entropy + c * loss_temp + 1e-4 * loss_gate
 
             loss.backward()
-            print(f"un_weights.grad: {self.readout.un_weights.grad}")
             opt.step()
 
             # Log metrics via RunManager
