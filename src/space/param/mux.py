@@ -294,7 +294,8 @@ class NNReadoutMux(SRMux):
     def __init__(self, chan, grid, chan_out=1):
         super().__init__(chan, grid, chan_out=chan_out)
         self.un_weights = nn.Parameter(
-            torch.randn(self.chan_out, chan, *self.spatial_shape) * 0.001
+            # torch.randn(self.chan_out, chan, *self.spatial_shape) * 0.001
+            torch.randn(self.chan_out, chan) * 0.001
         )
 
         # self.weights.scaling_factor = math.prod(self.spatial_shape)
@@ -317,7 +318,9 @@ class NNReadoutMux(SRMux):
             w = w.to(device=stack_in.device, dtype=stack_in.dtype)
             
         stack_in = torch.moveaxis(self.net(torch.moveaxis(stack_in, 1, -1)), -1, 1)
-        return torch.einsum("ok...,bk...->bo...", w, stack_in)
+        return torch.einsum("ok,bk...->bo...", w, stack_in)
+        
+        # return torch.einsum("ok...,bk...->bo...", w, stack_in)
 
 
 # the read-out mux, by name: the config picks the type, so the read-out can
