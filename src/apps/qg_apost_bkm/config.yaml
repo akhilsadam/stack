@@ -23,7 +23,7 @@ readout: nn
 
 seed: 86
 seq_len: 3
-chan: 3
+chan: 10
 lr: 0.03
 _iter: 400
 
