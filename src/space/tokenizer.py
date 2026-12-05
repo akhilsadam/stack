@@ -493,7 +493,7 @@ class Stack(nn.Module):
             # logger.debug(f"Loss target: {loss_target.item():.2e}, loss_entropy: {loss_entropy.item():.2e}, temp: {F.sigmoid(self.temp).mean().item():.2e}, loss gate: {loss_gate.item():.2e}")
             # NEW loss formulation
 
-            loss = loss_target #+ loss_quant
+            loss = loss_target + loss_quant
 
             # converged = (loss_target < 1e-6)
             # b = 0 # 1 if converged else 0

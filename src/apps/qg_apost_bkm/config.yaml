@@ -17,9 +17,9 @@ sym:
 
 grid: [1, 1, 128, 128]
 # readout: ternary
-readout: spatial
+# readout: spatial
 # readout: siren
-# readout: att
+readout: nn
 
 seed: 86
 seq_len: 3

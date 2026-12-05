@@ -195,7 +195,7 @@ class SRMux(ReadoutMux):
         if w.device != stack_in.device or w.dtype != stack_in.dtype:
             w = w.to(device=stack_in.device, dtype=stack_in.dtype)
             
-        w, stack_in = _OrthogonalPairFn.apply(w, stack_in)
+        # w, stack_in = _OrthogonalPairFn.apply(w, stack_in)
         # out-first matrix contracts the channel axis: W @ x over the stack
         return torch.einsum("ok...,bk...->bo...", w, stack_in)
 
@@ -286,112 +286,39 @@ class SIRENReadoutMux(SRMux):
     def weights(self):
         return F.tanh(self.siren())
 
-
-class AttentionReadoutMux(ReadoutMux):
-    """Input-adaptive read-out using scaled dot-product attention over stack channels."""
+class NNReadoutMux(SRMux):
+    """A read-out whose matrix varies over space: ``(C_out, C_in, *spatial)``."""
 
     SPATIAL = True
 
-    def __init__(
-        self,
-        chan,
-        grid,
-        chan_out=1,
-        d_model: int | None = None,
-        num_heads: int = 1,
-        dropout: float = 0.0,
-    ):
+    def __init__(self, chan, grid, chan_out=1):
         super().__init__(chan, grid, chan_out=chan_out)
-        del self.weights
+        self.un_weights = nn.Parameter(
+            torch.randn(self.chan_out, chan, *self.spatial_shape) * 0.001
+        )
 
-        embed_dim = d_model if d_model is not None else max(chan, chan_out)
-        if embed_dim % num_heads != 0:
-            raise ValueError(f"embed_dim ({embed_dim}) must be divisible by num_heads ({num_heads})")
+        # self.weights.scaling_factor = math.prod(self.spatial_shape)
+        self.net = nn.Sequentail(
+            nn.Linear(chan, 32),
+            nn.LeakyRelu(),
+            nn.Linear(32, 32),
+            nn.LeakyRelu(),
+            nn.Linear(32, chan),
+        )
 
-        self.embed_dim = embed_dim
-        self.num_heads = num_heads
-        self.head_dim = embed_dim // num_heads
-        self.dropout = dropout
+    @property
+    def weights(self):
+        return F.tanh(self.un_weights)
 
-        # Per-channel token projections across the C_in channels
-        self.in_proj = nn.Linear(1, embed_dim)
-        self.to_k = nn.Linear(embed_dim, embed_dim)
-        self.to_v = nn.Linear(embed_dim, embed_dim)
-
-        # Learnable queries per output channel + pooled spatial context
-        self.out_queries = nn.Parameter(torch.randn(chan_out, embed_dim) * 0.02)
-        self.ctx_to_q = nn.Linear(chan, embed_dim)
-        self.weight_head = nn.Linear(embed_dim, 1)
-
-        self._cached_weights: torch.Tensor | None = None
-
-    def _compute_adaptive_weights(self, stack_in: torch.Tensor) -> torch.Tensor:
-        """Compute adaptive weights of shape ``(B, C_out, C_in, *spatial)``."""
-        bsz, c_in = stack_in.shape[:2]
-        spatial = stack_in.shape[2:]
-        n_pos = math.prod(spatial) if spatial else 1
-        h = self.num_heads
-        d = self.head_dim
-        c_out = self.chan_out
-
-        # (B, C_in, N) -> (B, N, C_in)
-        x_bnk = stack_in.reshape(bsz, c_in, n_pos).transpose(1, 2)
-
-        # Embed each scalar channel value as a token: (B, N, C_in, E)
-        tok = self.in_proj(x_bnk.unsqueeze(-1))
-
-        # Keys & values: (B, N, H, C_in, D)
-        k = self.to_k(tok).view(bsz, n_pos, c_in, h, d).permute(0, 1, 3, 2, 4)
-        v = self.to_v(tok).view(bsz, n_pos, c_in, h, d).permute(0, 1, 3, 2, 4)
-
-        # Global channel summary per batch: (B, C_in) -> (B, E)
-        global_ctx = self.ctx_to_q(x_bnk.mean(dim=1))
-
-        # Queries per batch, spatial location, head, and output channel: (B, N, H, C_out, D)
-        q_base = self.out_queries.view(1, 1, c_out, h, d) + global_ctx.view(bsz, 1, 1, h, d)
-        q = q_base.expand(bsz, n_pos, c_out, h, d).permute(0, 1, 3, 2, 4)
-
-        # Attention scores over C_in tokens: (B, N, H, C_out, C_in)
-        scores = torch.einsum("bnhod,bnhkd->bnhok", q, k) / math.sqrt(d)
-        attn = F.softmax(scores, dim=-1)
-        if self.dropout > 0.0 and self.training:
-            attn = F.dropout(attn, p=self.dropout)
-
-        # Attended values per (B, N, C_out, C_in, H, D)
-        attended = torch.einsum("bnhok,bnhkd->bnokhd", attn, v)
-        attended_flat = attended.reshape(bsz, n_pos, c_out, c_in, self.embed_dim)
-
-        # Project to scalar weight per (B, N, C_out, C_in) -> (B, C_out, C_in, *spatial)
-        w_bnok = self.weight_head(attended_flat).squeeze(-1)
-        return w_bnok.permute(0, 2, 3, 1).reshape(bsz, c_out, c_in, *spatial)
-
-    def weight_tensor(self) -> torch.Tensor:
-        """Return cached adaptive weight tensor ``(B, C_out, C_in, *spatial)`` or zeros."""
-        if self._cached_weights is None:
-            return torch.zeros(
-                1,
-                self.chan_out,
-                self.chan,
-                *self.spatial_shape,
-                device=self.out_queries.device,
-                dtype=self.out_queries.dtype,
-            )
-        return self._cached_weights.detach()
-
-    def forward(self, stack_in: torch.Tensor) -> torch.Tensor:
+    def forward(self, stack_in):
         """``(B, C_in, *spatial)`` -> ``(B, C_out, *spatial)``."""
-        w = self._compute_adaptive_weights(stack_in)
-        self._cached_weights = w
-        if w.dtype != stack_in.dtype:
-            w = w.to(stack_in.dtype)
-        return torch.einsum("boki...,bk...->bo...", w, stack_in)
+        w = self.weights
+        if w.device != stack_in.device or w.dtype != stack_in.dtype:
+            w = w.to(device=stack_in.device, dtype=stack_in.dtype)
+            
+        stack_in = torch.moveaxis(self.net(torch.moveaxis(stack_in, 0, -1)), -1, 0)
+        return torch.einsum("ok...,bk...->bo...", w, stack_in)
 
-    def channel_report(self, *args, **kwargs):
-        w = self.weight_tensor()
-        reduce_dims = (0, *range(3, w.ndim))
-        w_mean = w.mean(dim=reduce_dims).t().contiguous()
-        ids, ww, mask = select_channels(w_mean, None)
-        return MuxReport(ids=ids, weights=ww, hard_weights=ww, mask=mask, label=__class__.__name__)
 
 # the read-out mux, by name: the config picks the type, so the read-out can
 # become a spatial (feature-learning) mux later without touching the code
@@ -399,7 +326,7 @@ _READOUTS = {
     "ternary": ReadoutMux,
     "spatial": SpatialReadoutMux,
     "siren": SIRENReadoutMux,
-    # "att": AttentionReadoutMux,
+    "nn": NNReadoutMux,
 }
 
 def _readout_mux(kind):
