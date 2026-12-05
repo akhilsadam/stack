@@ -140,10 +140,11 @@ class ReadoutMux(nn.Module):
     def forward(self, stack_in):
         """``(B, C_in, *spatial)`` -> ``(B, C_out, *spatial)``."""
         w = self.weights
-        if w.dtype != stack_in.dtype:
-            w = w.to(stack_in.dtype)
+        if w.device != stack_in.device or w.dtype != stack_in.dtype:
+            w = w.to(device=stack_in.device, dtype=stack_in.dtype)
         # out-first matrix contracts the channel axis: W @ x over the stack
         return torch.einsum("ok,bk...->bo...", w, stack_in)
+
 
     def channel_report(self, *args, **kwargs):
         # report the channels (in-axis) term-first: (C_in, C_out)
@@ -151,8 +152,56 @@ class ReadoutMux(nn.Module):
         ids, ww, mask = select_channels(w, None)
         return MuxReport(ids=ids, weights=ww, hard_weights=ww, mask=mask, label=__class__.__name__)
 
+        
+def _project_spatial_grad(grad_w: torch.Tensor, w: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
+    """Removes spatial-gradient alignment with w across trailing spatial axes."""
+    spatial_dims = tuple(range(2, w.ndim))
+    dw = torch.stack([torch.diff(w, dim=d, prepend=w.narrow(d, 0, 1)) for d in spatial_dims], dim=-1)
+    dg = torch.stack([torch.diff(grad_w, dim=d, prepend=grad_w.narrow(d, 0, 1)) for d in spatial_dims], dim=-1)
 
-class SpatialReadoutMux(ReadoutMux):
+    # Project out component of dg along dw per (C_out, C_in, *spatial)
+    dot = (dg * dw).sum(dim=-1)
+    denom = (dw * dw).sum(dim=-1) + eps
+    alpha = (dot / denom).unsqueeze(-1)
+    dg_orth = dg - alpha * dw
+
+    # Fold orthogonalized finite differences back into grad_w
+    adj = torch.zeros_like(grad_w)
+    for idx, d in enumerate(spatial_dims):
+        adj = adj + dg_orth.select(dim=-1, index=idx)
+    return grad_w + 0.1 * (adj - grad_w)
+    
+class SRMux(ReadoutMux):
+    """A read-out whose matrix varies over space: ``(C_out, C_in, *spatial)``."""
+
+    SPATIAL = True
+
+    
+    def forward(self, stack_in):
+        """``(B, C_in, *spatial)`` -> ``(B, C_out, *spatial)``."""
+        w = self.weights
+        if w.device != stack_in.device or w.dtype != stack_in.dtype:
+            w = w.to(device=stack_in.device, dtype=stack_in.dtype)
+
+
+        if w.requires_grad and torch.is_grad_enabled():
+            x_energy = (stack_in.detach() * stack_in.detach()).mean(dim=0).sum(dim=tuple(range(1, w.ndim)))
+            w_ref = w.detach()
+
+            def _hook(grad_w: torch.Tensor) -> torch.Tensor:
+                reduce_dims = tuple(range(1, w_ref.ndim))
+                w_sq = (w_ref * w_ref).sum(dim=reduce_dims)
+                scale = 1.0 / (w_sq + x_energy + 1e-6)
+                grad_w_proj = grad_w * scale.view((-1,) + (1,) * (w_ref.ndim - 1))
+                return _project_spatial_grad(grad_w_proj, w_ref) if w_ref.ndim > 2 else grad_w_proj
+
+            w.register_hook(_hook)
+
+        # out-first matrix contracts the channel axis: W @ x over the stack
+        return torch.einsum("ok...,bk...->bo...", w, stack_in)
+
+
+class SpatialReadoutMux(SRMux):
     """A read-out whose matrix varies over space: ``(C_out, C_in, *spatial)``."""
 
     SPATIAL = True
@@ -168,13 +217,6 @@ class SpatialReadoutMux(ReadoutMux):
     @property
     def weights(self):
         return F.tanh(self.un_weights)
-
-    def forward(self, stack_in):
-        w = self.weights
-
-        if w.dtype != stack_in.dtype:
-            w = w.to(stack_in.dtype)
-        return torch.einsum("ok...,bk...->bo...", w, stack_in)
 
 class TinySIREN(nn.Module):
     """Compact sinusoidal coordinate network mapping (*spatial, D) -> (C_out, C_in)."""
@@ -228,7 +270,7 @@ def _make_norm_coords(spatial_shape: tuple[int, ...], device, dtype) -> torch.Te
     mesh = torch.meshgrid(*axes, indexing="ij")
     return torch.stack(mesh, dim=-1)
 
-class SIRENReadoutMux(ReadoutMux):
+class SIRENReadoutMux(SRMux):
     """A read-out whose matrix varies over space: ``(C_out, C_in, *spatial)``."""
 
     SPATIAL = True
@@ -244,17 +286,6 @@ class SIRENReadoutMux(ReadoutMux):
     @property
     def weights(self):
         return F.tanh(self.siren())
-
-    def forward(self, stack_in):
-        w = self.weights
-        if w.device != stack_in.device or w.dtype != stack_in.dtype:
-            w = w.to(device=stack_in.device, dtype=stack_in.dtype)
-        return torch.einsum("ok...,bk...->bo...", w, stack_in)
-
-import math
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
 
 
 class AttentionReadoutMux(ReadoutMux):
@@ -369,7 +400,7 @@ _READOUTS = {
     "ternary": ReadoutMux,
     "spatial": SpatialReadoutMux,
     "siren": SIRENReadoutMux,
-    "att": AttentionReadoutMux,
+    # "att": AttentionReadoutMux,
 }
 
 def _readout_mux(kind):
