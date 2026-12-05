@@ -152,25 +152,37 @@ class ReadoutMux(nn.Module):
         ids, ww, mask = select_channels(w, None)
         return MuxReport(ids=ids, weights=ww, hard_weights=ww, mask=mask, label=__class__.__name__)
 
-        
-def _project_spatial_grad(grad_w: torch.Tensor, w: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
-    """Removes spatial-gradient alignment with w across trailing spatial axes."""
-    spatial_dims = tuple(range(2, w.ndim))
-    dw = torch.stack([torch.diff(w, dim=d, prepend=w.narrow(d, 0, 1)) for d in spatial_dims], dim=-1)
-    dg = torch.stack([torch.diff(grad_w, dim=d, prepend=grad_w.narrow(d, 0, 1)) for d in spatial_dims], dim=-1)
+def _project_w_grad_orth(
+    grad_w: torch.Tensor,
+    grad_stack: torch.Tensor,
+    eps: float = 1e-8,
+) -> torch.Tensor:
+    """Projects grad_w (C_out, C_in, *spatial) orthogonal to mean grad_stack (C_in, *spatial)
+    under the standard Euclidean inner product over (C_in, *spatial).
+    """
+    g_s = grad_stack.mean(dim=0)  # (C_in, *spatial)
+    reduce_dims = tuple(range(1, grad_w.ndim))  # (C_in, *spatial)
 
-    # Project out component of dg along dw per (C_out, C_in, *spatial)
-    dot = (dg * dw).sum(dim=-1)
-    denom = (dw * dw).sum(dim=-1) + eps
-    alpha = (dot / denom).unsqueeze(-1)
-    dg_orth = dg - alpha * dw
+    num = (grad_w * g_s.unsqueeze(0)).sum(dim=reduce_dims)  # (C_out,)
+    den = (g_s * g_s).sum() + eps
 
-    # Fold orthogonalized finite differences back into grad_w
-    adj = torch.zeros_like(grad_w)
-    for idx, d in enumerate(spatial_dims):
-        adj = adj + dg_orth.select(dim=-1, index=idx)
-    return grad_w + 0.1 * (adj - grad_w)
-    
+    coeff = num / den  # (C_out,)
+    view_shape = (-1,) + (1,) * (grad_w.ndim - 1)
+    return grad_w - coeff.view(view_shape) * g_s.unsqueeze(0)
+
+
+class _OrthogonalPairFn(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, w: torch.Tensor, stack_in: torch.Tensor, eps: float = 1e-8):
+        ctx.eps = eps
+        return w, stack_in
+
+    @staticmethod
+    def backward(ctx, grad_w: torch.Tensor | None, grad_stack: torch.Tensor | None):
+        if grad_w is None or grad_stack is None:
+            return grad_w, grad_stack, None
+        return _project_w_grad_orth(grad_w, grad_stack, eps=ctx.eps), grad_stack, None
+
 class SRMux(ReadoutMux):
     """A read-out whose matrix varies over space: ``(C_out, C_in, *spatial)``."""
 
@@ -182,21 +194,8 @@ class SRMux(ReadoutMux):
         w = self.weights
         if w.device != stack_in.device or w.dtype != stack_in.dtype:
             w = w.to(device=stack_in.device, dtype=stack_in.dtype)
-
-
-        if w.requires_grad and torch.is_grad_enabled():
-            x_energy = (stack_in.detach() * stack_in.detach()).mean(dim=0).sum(dim=tuple(range(1, w.ndim)))
-            w_ref = w.detach()
-
-            def _hook(grad_w: torch.Tensor) -> torch.Tensor:
-                reduce_dims = tuple(range(1, w_ref.ndim))
-                w_sq = (w_ref * w_ref).sum(dim=reduce_dims)
-                scale = 1.0 / (w_sq + x_energy + 1e-6)
-                grad_w_proj = grad_w * scale.view((-1,) + (1,) * (w_ref.ndim - 1))
-                return _project_spatial_grad(grad_w_proj, w_ref) if w_ref.ndim > 2 else grad_w_proj
-
-            w.register_hook(_hook)
-
+            
+        w, stack_in = _OrthogonalPairFn.apply(w, stack_in)
         # out-first matrix contracts the channel axis: W @ x over the stack
         return torch.einsum("ok...,bk...->bo...", w, stack_in)
 
