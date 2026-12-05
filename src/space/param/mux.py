@@ -316,7 +316,7 @@ class NNReadoutMux(SRMux):
         if w.device != stack_in.device or w.dtype != stack_in.dtype:
             w = w.to(device=stack_in.device, dtype=stack_in.dtype)
             
-        stack_in = torch.moveaxis(self.net(torch.moveaxis(stack_in, 0, -1)), -1, 0)
+        stack_in = torch.moveaxis(self.net(torch.moveaxis(stack_in, 1, -1)), -1, 1)
         return torch.einsum("ok...,bk...->bo...", w, stack_in)
 
 
