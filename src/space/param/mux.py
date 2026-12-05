@@ -298,7 +298,7 @@ class NNReadoutMux(SRMux):
         )
 
         # self.weights.scaling_factor = math.prod(self.spatial_shape)
-        self.net = nn.Sequentail(
+        self.net = nn.Sequential(
             nn.Linear(chan, 32),
             nn.LeakyRelu(),
             nn.Linear(32, 32),
