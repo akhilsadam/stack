@@ -25,7 +25,7 @@ seed: 86
 seq_len: 3
 chan: 3
 lr: 0.03
-_iter: 200
+_iter: 400
 
 ## max seq len 12
 # PDE: q psi jacobian neg q lap 0.01 x * * +
