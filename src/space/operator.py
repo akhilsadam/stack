@@ -109,7 +109,14 @@ class OpStack(nn.Module):
         return torch.sum(p * torch.tensor(self.arity, device = p.device), dim=-1)
 
     def stack(self, working_set, memory):
-        print(memory.shape, working_set.shape)
+        # print(memory.shape, working_set.shape)
+        if memory.shape[1] != working_set.shape[0]:
+            reps = [1,] * len(memory.shape)
+            reps[1] = working_set.shape[0] // memory.shape[1]
+            memory = memory.repeat(reps)
+            # cheap workaround for initialization when batch size is modified elsewhere
+            # TODO cleanup later
+
         return torch.cat([memory, working_set[None,...]], dim=0) # depth, BCHW
 
     @staticmethod

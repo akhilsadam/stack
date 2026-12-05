@@ -246,7 +246,7 @@ class Stack(nn.Module):
     def forward(self, stack_in=None, _eval=False, **kwargs):
         stack = stack_in if stack_in is not None else self.stack
         stack = self._lift_channels(stack)
-        print(stack.shape)
+        # print(stack.shape)
         temp = self.T(self.temp, self.T0)
         gate_temp = self.T(self.gate_temp)
         mux_val = []
