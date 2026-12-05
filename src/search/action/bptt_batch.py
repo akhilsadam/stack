@@ -14,7 +14,7 @@ class BPTT_Batch(Action):
         space = target.shape[2:]
 
         t = torch.randint(nt - self.batch_frames, (self.n_batch,))
-        x0 = target[:, t].detach().reshape(B * self.n_batch, -1, *space) # B, B', ... -> BxB', 1, ...
+        x0 = target[:, t].detach().reshape(B * self.n_batch, *space) # B, 1, ... -> B, B', ... -> BxB', ...
         print(x0.shape)
 
         a = self.rollout(x0, self.rate * self.batch_frames)
