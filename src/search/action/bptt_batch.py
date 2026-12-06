@@ -2,7 +2,7 @@ import torch
 from .base import Action
 
 class BPTT_Batch(Action):
-    def __init__(self, step, steps, rate, tau, n_batch=2, batch_frames=2):
+    def __init__(self, step, steps, rate, tau, n_batch=4, batch_frames=2):
         super().__init__(step=step, steps=steps, rate=rate, tau=tau)
         self.n_batch = n_batch
         self.batch_frames = batch_frames
