@@ -12,17 +12,17 @@ action:
   # name: bptt
   # name: bptt_batch
   name: bptt_rewind
-  n_batch: 16
-  batch_frames: 2
+  n_batch: 32
+  batch_frames: 1
 sym:
   name: linear
   app: apps.qg_apost_bkm._sym
 
 grid: [1, 1, 128, 128]
 # readout: ternary
-# readout: spatial
+readout: spatial
 # readout: ssr
-readout: siren
+# readout: siren
 # readout: nn
 
 seed: 86
