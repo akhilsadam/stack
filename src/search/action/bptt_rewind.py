@@ -38,7 +38,17 @@ class BPTT_Rewind(Action):
         b = torch.cat(b_traj,dim=1).reshape(B2, -1, *space)
         
         assert a.shape == b.shape, f'{a.shape} {b.shape}'
-        return self.mse(a, b)
+        apost = self.mse(a, b)
+
+        ### a priori
+
+        self.reset_int()
+        ap = b[:,:-1,...].reshape(-1, *space)
+        ap = self.step(ap)
+        bp = b[:,1:,...].reshape(-1, *space)
+        apri = self.mse(ap, bp)
+
+        return apost + apri
 
 
         
