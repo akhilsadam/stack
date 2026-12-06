@@ -217,6 +217,27 @@ class SpatialReadoutMux(SRMux):
     def weights(self):
         return F.tanh(self.un_weights)
 
+class SSRMux(SRMux):
+    """A read-out whose matrix varies over space: ``(C_out, C_in, *spatial)``."""
+
+    SPATIAL = True
+
+    def __init__(self, chan, grid, chan_out=1, downscale=8):
+        super().__init__(chan, grid, chan_out=chan_out)
+
+        self.ds_shape = [s // downscale for s in self.spatial_shape]
+        self.un_weights = nn.Parameter(
+            torch.randn(self.chan_out, chan, *self.ds_shape) * 0.001 
+        )
+
+        self.upscale = lambda x: F.upsample(x, size=self.spatial_shape, mode='bilinear') # mode needs to be set as param
+
+        # self.weights.scaling_factor = math.prod(self.spatial_shape)
+
+    @property
+    def weights(self):
+        return self.upscale(F.tanh(self.un_weights))
+
 class TinySIREN(nn.Module):
     """Compact sinusoidal coordinate network mapping (*spatial, D) -> (C_out, C_in)."""
 
@@ -327,6 +348,7 @@ class NNReadoutMux(SRMux):
 _READOUTS = {
     "ternary": ReadoutMux,
     "spatial": SpatialReadoutMux,
+    "ssr": SSRMux,
     "siren": SIRENReadoutMux,
     "nn": NNReadoutMux,
 }
