@@ -6,13 +6,13 @@ spinup_dt: 0.001
 spinup_T: 50
 test_steps: 100
 eval_steps: 10000
-eval_rate: 1
+eval_rate: 2
 action:
   # name: adjoint
   # name: bptt
   # name: bptt_batch
   name: bptt_rewind
-  n_batch: 64
+  n_batch: 32
   batch_frames: 1
 sym:
   name: linear
