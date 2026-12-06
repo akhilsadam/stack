@@ -334,7 +334,7 @@ class NNReadoutMux(SRMux):
 
     SPATIAL = True
 
-    def __init__(self, chan, grid, chan_out=1, hidden: int = 64):
+    def __init__(self, chan, grid, chan_out=1, hidden: int = 128):
         super().__init__(chan, grid, chan_out=chan_out)
 
         self.c = self.chan_out * chan
