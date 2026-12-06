@@ -267,7 +267,7 @@ class TinySIREN(nn.Module):
             self.mid_proj.weight.uniform_(-bound, bound)
             self.mid_proj.bias.zero_()
 
-            self.out_proj.weight.zero_()
+            # self.out_proj.weight.zero_()
             self.out_proj.bias.zero_()
 
     def forward(self) -> torch.Tensor:
