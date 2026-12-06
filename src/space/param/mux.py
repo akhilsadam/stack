@@ -240,6 +240,10 @@ class SSRMux(SRMux):
     def weights(self):
         return F.tanh(self.un_weights)
 
+class Sine(nn.Module):
+    def forward(self, x):
+        return torch.sin(x)
+
 class TinySIREN(nn.Module):
     """Compact sinusoidal coordinate network mapping (*spatial, D) -> (C_out, C_in)."""
 
@@ -345,17 +349,17 @@ class NNReadoutMux(SRMux):
         self.register_buffer("pos", coords.permute(2, 0, 1).unsqueeze(0))
 
         self.net = nn.Sequential(
-            nn.Conv2d(self.c + 2, hidden, kernel_size=3, padding=1),
-            nn.GELU(),
+            nn.Conv2d(2, hidden, kernel_size=3, padding=1),
+            nn.LeakyReLU(),
             nn.Conv2d(hidden, self.c, kernel_size=3, padding=1),
+            Sine(),
         )
 
     @property
     def weights(self):
-        noise = torch.randn(1, self.c, *self.spatial_shape, device=self.pos.device, dtype=self.pos.dtype) * 0.001
         pos = self.pos.to(dtype=noise.dtype)
-        smoothed = self.net(torch.cat([noise, pos], dim=1))
-        return F.tanh(smoothed).view(self.shape)
+        smoothed = self.net(pos, dim=1))
+        return smoothed.view(self.shape)
 
 
 # the read-out mux, by name: the config picks the type, so the read-out can
