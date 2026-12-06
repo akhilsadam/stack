@@ -20,18 +20,18 @@ class BPTT_Rewind(Action):
         x0 = target[:, t].detach().reshape(B2, *space) # B, 1, ... -> B, B', ... -> BxB', ...
 
         # skip start point for both seq
-        a = self.rollout(x0, self.rate * self.batch_frames)[:,self.rate:] # B T ...
+        a = self.rollout(x0, self.rate * self.batch_frames)[:,1:] # B T ...
         b = torch.cat([target[:, ti+1:ti+self.batch_frames+1] for ti in t], dim=0) # B T//R ...   
 
         # need to reset imex
         self.reset_int()
-        
+
         # revstep b:
         TR = b.shape[1]
         b_flat = b.reshape(B2 * TR, *space)
         b_traj = [b_flat]
         
-        for _ in range(self.rate):
+        for _ in range(self.rate-1):
             b_flat = self.rev_step(b_flat)
             b_traj = [b_flat, *b_traj]
 
