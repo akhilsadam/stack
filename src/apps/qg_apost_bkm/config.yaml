@@ -21,9 +21,9 @@ sym:
 grid: [1, 1, 128, 128]
 # readout: ternary
 # readout: spatial
-# readout: ssr
+readout: ssr
 # readout: siren
-readout: nn
+# readout: nn
 
 seed: 86
 seq_len: 2

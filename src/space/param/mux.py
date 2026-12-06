@@ -229,16 +229,23 @@ class SSRMux(SRMux):
         self.un_weights = nn.Parameter(
             torch.randn(self.chan_out, chan, *self.spatial_shape) * 0.001 
         )
-        coords = _make_norm_coords(self.spatial_shape, device=None, dtype=torch.float32)
-        self.siren = TinySIREN(coords, c_in=chan, c_out=self.chan_out, hidden=64, w0=30.0)
 
-        # self.upscale = lambda x: F.upsample(x, size=self.spatial_shape, mode='bilinear') # mode needs to be set as param
+    def _svd_rotate(self, raw: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        c_out, c_in = raw.shape[0], raw.shape[1]
+        spatial = raw.shape[2:]
+        n_pos = math.prod(spatial) if spatial else 1
+        c_tot = c_out * c_in
 
-        # self.weights.scaling_factor = math.prod(self.spatial_shape)
+        # (C_out, C_in, *spatial) -> (C, N)
+        mat = raw.reshape(c_tot, n_pos)
+        u, s, vh = torch.linalg.svd(mat, full_matrices=True)
+
+        eig_fields = vh.reshape(c_out, c_in, *spatial)
+        return eig_fields
 
     @property
     def weights(self):
-        return F.tanh(self.un_weights)
+        return self._svd_rotate(F.tanh(self.un_weights))
 
 class Sine(nn.Module):
     def forward(self, x):
