@@ -232,7 +232,7 @@ class Evaluator(nn.Module):
             "integrator": {"lms": "AB2", "ex": "Euler", "imex": "CN2", "split_bc": False},
             "pde": {
                 "mu": 0.0, "nu": 1.025e-04, "B": 0.0, "nv": 1.0,
-                "penalty": 20.0, "friction": None, "rossby_radius": None,
+                "penalty": 2.0, "friction": None, "rossby_radius": None,
                 "closure_function": None, "closure": 0.0, "width": None,
                 "rpn": self.target_pde, "dealias_linear": True,
             },
@@ -259,7 +259,7 @@ class Evaluator(nn.Module):
             }, 
             "mask": {
                 "function": "circular",
-                "r": 1.0,  # pi/5
+                "r": 1.7,  # pi/5
                 "x_center": 0.25,  # Position cylinder at 1/4 domain
                 "y_center": 0.5,
             },     
