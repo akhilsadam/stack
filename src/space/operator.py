@@ -109,7 +109,7 @@ class OpStack(nn.Module):
         return torch.sum(p * torch.tensor(self.arity, device = p.device), dim=-1)
 
     def stack(self, working_set, memory):
-        # print(memory.shape, working_set.shape)
+        print(memory.shape, working_set.shape)
         if memory.shape[1] != working_set.shape[0]:
             reps = [1,] * len(memory.shape)
             reps[1] = working_set.shape[0] // memory.shape[1]
