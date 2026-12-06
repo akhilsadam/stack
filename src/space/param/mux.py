@@ -349,8 +349,6 @@ class NNReadoutMux(SRMux):
             nn.GELU(),
             nn.Conv2d(hidden, self.c, kernel_size=3, padding=1),
         )
-        nn.init.zeros_(self.net[-1].weight)
-        nn.init.zeros_(self.net[-1].bias)
 
     @property
     def weights(self):
