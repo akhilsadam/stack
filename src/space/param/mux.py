@@ -232,7 +232,7 @@ class SSRMux(SRMux):
 
         self.pool = nn.Sequential(
             nn.CircularPad2d(1),
-            nn.AvgPool2d(kernel_size=7, stride=3, padding=0),
+            nn.AvgPool2d(kernel_size=7, stride=1, padding=3),
         )
 
     def _svd_rotate(self, raw: torch.Tensor):
