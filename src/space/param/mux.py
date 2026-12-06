@@ -304,9 +304,23 @@ class SIRENReadoutMux(SRMux):
         self.siren = TinySIREN(coords, c_in=chan, c_out=self.chan_out, hidden=hidden, w0=w0)
         # self.weights.scaling_factor = math.prod(self.spatial_shape)
 
+        self.mixer = nn.Parameter(
+            torch.randn(self.chan_out, chan) * 0.1 
+        )
+
     @property
     def weights(self):
         return F.tanh(self.siren())
+
+    def forward(self, stack_in):
+        """``(B, C_in, *spatial)`` -> ``(B, C_out, *spatial)``."""
+        w = self.weights
+        if w.device != stack_in.device or w.dtype != stack_in.dtype:
+            w = w.to(device=stack_in.device, dtype=stack_in.dtype)
+            
+        # w, stack_in = _OrthogonalPairFn.apply(w, stack_in)
+        # out-first matrix contracts the channel axis: W @ x over the stack
+        return torch.einsum("ok...,ka,ba...->bo...", w, self.mixer, stack_in)    
 
 class NNReadoutMux(SRMux):
     """A read-out whose matrix varies over space: ``(C_out, C_in, *spatial)``."""
