@@ -222,7 +222,7 @@ class SSRMux(SRMux):
 
     SPATIAL = True
 
-    def __init__(self, chan, grid, chan_out=1, downscale=8):
+    def __init__(self, chan, grid, chan_out=1):
         super().__init__(chan, grid, chan_out=chan_out)
 
         # self.ds_shape = [s // downscale for s in self.spatial_shape]
@@ -230,7 +230,7 @@ class SSRMux(SRMux):
             torch.randn(self.chan_out, chan, *self.spatial_shape) * 0.001 
         )
 
-    def _svd_rotate(self, raw: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def _svd_rotate(self, raw: torch.Tensor):
         c_out, c_in = raw.shape[0], raw.shape[1]
         spatial = raw.shape[2:]
         n_pos = math.prod(spatial) if spatial else 1
@@ -238,7 +238,7 @@ class SSRMux(SRMux):
 
         # (C_out, C_in, *spatial) -> (C, N)
         mat = raw.reshape(c_tot, n_pos)
-        u, s, vh = torch.linalg.svd(mat, full_matrices=True)
+        u, s, vh = torch.linalg.svd(mat, full_matrices=False)
 
         eig_fields = vh.reshape(c_out, c_in, *spatial)
         return eig_fields
