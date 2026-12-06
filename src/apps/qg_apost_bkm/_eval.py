@@ -197,7 +197,10 @@ class Evaluator(nn.Module):
 
         self.batch = kwargs.get('grid', (1,1,64,64))[0]
         self.test_steps = kwargs.get('test_steps', 1)
-        self.steps = kwargs.get('eval_steps', 1)
+        self.train_steps = kwargs.get('train_steps', 1)
+        self.eval_steps = kwargs.get('eval_steps', 1)
+        self.steps = self.test_steps
+
         if not isinstance(self.steps, int) or self.steps < 1:
             raise ValueError('eval_steps must be a positive integer')
         self.eval_rate = kwargs.get('eval_rate', 1)
@@ -332,14 +335,19 @@ class Evaluator(nn.Module):
         # rollout true and unclosed trajectories
         with torch.no_grad():
             target_action = self.build_action(QGAction(self.solver, self.dt, self.param.integrator))
-            q_target = target_action.rollout(self.q_phys[:, -1])
-            self._target = target_action.sample(q_target)
+            q_target = target_action.rollout(self.q_phys[:, -1], self.train_steps)
+            self._train_target = target_action.sample(q_target)
 
-            self._test_target = target_action.rollout(self.q_phys[:, -1], self.test_steps)[:,-1]
+            self._eval_q = q_target[:, -1]
+            _target = target_action.rollout(self._eval_q, self.eval_steps)
+            self._test_target = _target[:,self.test_steps]
+            self._target = target_action.sample(_target)
+            
 
             base_action = self.build_action(QGAction(self.base_solver, self.dt, self.param.integrator))
-            self._base = base_action.rollout(self.q_phys[:, -1])[:, -1]
-            self._test_base = base_action.rollout(self.q_phys[:, -1], self.test_steps)[:, -1]
+            _base = base_action.rollout(self._eval_q, self.eval_steps)
+            self._base = _base[:, -1]
+            self._test_base = _base[:,self.test_steps]
 
         def check(name, x):
             assert torch.isfinite(x).all().item(), f'{name} is not finite, likely CFL violation in spin-up'
@@ -379,14 +387,14 @@ class Evaluator(nn.Module):
     def __call__(self, closure, _eval=False, steps=None, limit=False, **kwargs):
         with torch.no_grad():
             self.update_operator(self.closed_solver, closure, kwargs)
-            steps = (steps or self.steps)
+            steps = (steps or self.eval_steps)
             if limit:
                 steps = min(steps, 100)
-            return self.closed_action.sample(self.closed_action.rollout(self.q_phys[:, -1], steps))
+            return self.closed_action.sample(self.closed_action.rollout(self.eval_q, steps))
 
     def loss(self, closure, **kwargs):
         self.update_operator(self.closed_solver, closure, kwargs)
-        return self.closed_action(self.q_phys[:, -1].detach(), self._target)
+        return self.closed_action(self.q_phys[:, -1].detach(), self._train_target)
 
     def metric(self, y_hat, y):
         L = y_hat.shape[1]

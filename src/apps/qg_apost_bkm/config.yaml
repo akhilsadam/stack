@@ -4,8 +4,9 @@ init: <unk>
 dt: 0.001
 spinup_dt: 0.001
 spinup_T: 50
+train_steps: 50000
 test_steps: 100
-eval_steps: 10000
+eval_steps: 5000
 eval_rate: 2
 action:
   # name: adjoint
