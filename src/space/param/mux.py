@@ -90,7 +90,7 @@ class TernaryMuxV4(Mux, nn.Module):
 
     def __init__(self):
         self._init_geometry()
-        self.weights = self._init_matrix(0.001)
+        self.weights = self._init_matrix(0.1)
 
     def term_entropy(self, p):
         flat = p.reshape(p.shape[0], -1)
@@ -310,7 +310,7 @@ class SIRENReadoutMux(SRMux):
 
     @property
     def weights(self):
-        return self.siren()
+        return F.tanh(self.siren())
 
     # def forward(self, stack_in):
     #     """``(B, C_in, *spatial)`` -> ``(B, C_out, *spatial)``."""
