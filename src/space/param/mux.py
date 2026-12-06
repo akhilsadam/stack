@@ -245,7 +245,9 @@ class SSRMux(SRMux):
 
     @property
     def weights(self):
-        return self._svd_rotate(F.tanh(self.un_weights))
+        wt = self._svd_rotate(F.tanh(self.un_weights))
+        wt = wt / (wt.abs().mean())
+        return wt
 
 class Sine(nn.Module):
     def forward(self, x):
