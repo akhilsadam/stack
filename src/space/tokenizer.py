@@ -488,14 +488,14 @@ class Stack(nn.Module):
             # w = x.abs().mean()
             # y = x / w
             # y = torch.round(y) * w # quantized
-            loss_quant = (x - self.pool(x)).pow(2).mean()
+            # loss_quant = (x - self.pool(x)).pow(2).mean()
 
             # logger.debug(f"Loss target: {loss_target.item():.2e}, loss_entropy: {loss_entropy.item():.2e}, temp: {F.sigmoid(self.temp).mean().item():.2e}, loss gate: {loss_gate.item():.2e}")
             # NEW loss formulation
 
-            converged = i > (self._iter//2)
-            b = 1.0 if converged else 0
-            loss = loss_target + b * loss_quant
+            # converged = i > (self._iter//2)
+            # b = 1.0 if converged else 0
+            loss = loss_target #+ b * loss_quant
 
             # converged = (loss_target < 1e-6)
             # b = 0 # 1 if converged else 0
