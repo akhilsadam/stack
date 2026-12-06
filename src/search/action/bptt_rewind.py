@@ -26,7 +26,7 @@ class BPTT_Rewind(Action):
 
         # revstep b:
         TR = b.shape[1]
-        b_flat = b.reshape(B2 * TR, 1, *space)
+        b_flat = b.reshape(B2 * TR, *space)
         b_traj = [b_flat]
         
         for _ in range(self.rate):
