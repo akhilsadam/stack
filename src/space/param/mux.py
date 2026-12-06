@@ -358,7 +358,7 @@ class NNReadoutMux(SRMux):
     @property
     def weights(self):
         pos = self.pos.to(dtype=noise.dtype)
-        smoothed = self.net(pos, dim=1))
+        smoothed = self.net(pos, dim=1)
         return smoothed.view(self.shape)
 
 
