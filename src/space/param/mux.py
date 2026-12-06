@@ -198,7 +198,7 @@ class SRMux(ReadoutMux):
         # flatten one channel
         wf = torch.empty_like(w)
         wf[:,1:,...] = w[:,1:,...]
-        wf[:,0,...] = w[:,0,...].mean(dim=list(range(2,len(w.shape))), keepdim=True) # flat
+        wf[:,0,...] = w[:,0,...].mean(dim=list(range(1,len(w.shape)-1)), keepdim=True) # flat
             
         # w, stack_in = _OrthogonalPairFn.apply(w, stack_in)
         # out-first matrix contracts the channel axis: W @ x over the stack
