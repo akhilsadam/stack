@@ -229,6 +229,8 @@ class SSRMux(SRMux):
         self.un_weights = nn.Parameter(
             torch.randn(self.chan_out, chan, self.spatial_shape) * 0.001 
         )
+        coords = _make_norm_coords(self.spatial_shape, device=None, dtype=torch.float32)
+        self.siren = TinySIREN(coords, c_in=chan, c_out=self.chan_out, hidden=64, w0=30.0)
 
         # self.upscale = lambda x: F.upsample(x, size=self.spatial_shape, mode='bilinear') # mode needs to be set as param
 
@@ -236,7 +238,7 @@ class SSRMux(SRMux):
 
     @property
     def weights(self):
-        return self.upscale(F.tanh(self.un_weights))
+        return F.tanh(self.un_weights + self.siren())
 
 class TinySIREN(nn.Module):
     """Compact sinusoidal coordinate network mapping (*spatial, D) -> (C_out, C_in)."""
