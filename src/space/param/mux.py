@@ -238,7 +238,7 @@ class SSRMux(SRMux):
 
     @property
     def weights(self):
-        return F.tanh(self.un_weights + self.siren())
+        return F.tanh(self.un_weights)
 
 class TinySIREN(nn.Module):
     """Compact sinusoidal coordinate network mapping (*spatial, D) -> (C_out, C_in)."""
@@ -324,40 +324,40 @@ class SIRENReadoutMux(SRMux):
     #     # out-first matrix contracts the channel axis: W @ x over the stack
     #     return torch.einsum("ok...,ka,ba...->bo...", w, self.mixer, stack_in)    
 
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
 class NNReadoutMux(SRMux):
     """A read-out whose matrix varies over space: ``(C_out, C_in, *spatial)``."""
 
     SPATIAL = True
 
-    def __init__(self, chan, grid, chan_out=1):
+    def __init__(self, chan, grid, chan_out=1, hidden: int = 64):
         super().__init__(chan, grid, chan_out=chan_out)
-        self.un_weights = nn.Parameter(
-            torch.randn(self.chan_out, chan, *self.spatial_shape) * 0.001
-        )
 
-        # self.weights.scaling_factor = math.prod(self.spatial_shape)
+        self.c = self.chan_out * chan
+        self.shape = (self.chan_out, chan, *self.spatial_shape)
+
+        coords = _make_norm_coords(self.spatial_shape, device=None, dtype=torch.float32)
+        # (H, W, 2) -> (1, 2, H, W)
+        self.register_buffer("pos", coords.permute(2, 0, 1).unsqueeze(0))
+
         self.net = nn.Sequential(
-            nn.Linear(chan, 32),
-            nn.LeakyReLU(),
-            nn.Linear(32, 32),
-            nn.LeakyReLU(),
-            nn.Linear(32, chan),
+            nn.Conv2d(self.c + 2, hidden, kernel_size=3, padding=1),
+            nn.GELU(),
+            nn.Conv2d(hidden, self.c, kernel_size=3, padding=1),
         )
+        nn.init.zeros_(self.net[-1].weight)
+        nn.init.zeros_(self.net[-1].bias)
 
     @property
     def weights(self):
-        return F.tanh(self.un_weights)
-
-    def forward(self, stack_in):
-        """``(B, C_in, *spatial)`` -> ``(B, C_out, *spatial)``."""
-        w = self.weights
-        if w.device != stack_in.device or w.dtype != stack_in.dtype:
-            w = w.to(device=stack_in.device, dtype=stack_in.dtype)
-            
-        stack_in = torch.moveaxis(self.net(torch.moveaxis(stack_in, 1, -1)), -1, 1)
-        return torch.einsum("ok,bk...->bo...", w, stack_in)
-        
-        # return torch.einsum("ok...,bk...->bo...", w, stack_in)
+        noise = torch.randn(1, self.c, *self.spatial_shape, device=self.pos.device, dtype=self.pos.dtype)
+        pos = self.pos.to(dtype=noise.dtype)
+        smoothed = self.net(torch.cat([noise, pos], dim=1))
+        return F.tanh(smoothed).view(self.shape)
 
 
 # the read-out mux, by name: the config picks the type, so the read-out can
