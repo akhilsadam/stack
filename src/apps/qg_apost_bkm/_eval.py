@@ -390,7 +390,7 @@ class Evaluator(nn.Module):
             steps = (steps or self.eval_steps)
             if limit:
                 steps = min(steps, 100)
-            return self.closed_action.sample(self.closed_action.rollout(self.eval_q, steps))
+            return self.closed_action.sample(self.closed_action.rollout(self._eval_q, steps))
 
     def loss(self, closure, **kwargs):
         self.update_operator(self.closed_solver, closure, kwargs)
