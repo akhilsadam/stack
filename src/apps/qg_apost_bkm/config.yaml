@@ -7,14 +7,14 @@ spinup_T: 50
 train_steps: 50000
 test_steps: 100
 eval_steps: 5000
-eval_rate: 10
+eval_rate: 2
 action:
   # name: adjoint
   # name: bptt
   # name: bptt_batch
   name: bptt_rewind
   n_batch: 32
-  batch_frames: 1
+  batch_frames: 2
 sym:
   name: linear
   app: apps.qg_apost_bkm._sym

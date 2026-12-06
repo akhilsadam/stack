@@ -230,6 +230,11 @@ class SSRMux(SRMux):
             torch.randn(self.chan_out, chan, *self.spatial_shape) * 0.001 
         )
 
+        self.pool = nn.Sequential(
+            nn.CircularPad2d(1),
+            nn.AvgPool2d(kernel_size=7, stride=3, padding=0),
+        )
+
     def _svd_rotate(self, raw: torch.Tensor):
         c_out, c_in = raw.shape[0], raw.shape[1]
         spatial = raw.shape[2:]
@@ -245,8 +250,19 @@ class SSRMux(SRMux):
 
     @property
     def weights(self):
-        wt = self._svd_rotate(F.tanh(self.un_weights))
-        wt = wt / (wt.abs().mean())
+
+        
+        w = self.un_weights
+        w = w / (w.abs().mean())
+
+
+        lf = self.pool(w)
+        hf = w - lf
+
+        hf = hf + (F.softshrink(hf, 0.25) - hf).detach()
+        w = lf + hf
+
+        wt = self._svd_rotate(F.tanh(w))
 
         # flatten one channel
         wf = torch.empty_like(wt)
