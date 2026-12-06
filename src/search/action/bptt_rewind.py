@@ -2,9 +2,10 @@ import torch
 from .base import Action
 
 class BPTT_Rewind(Action):
-    def __init__(self, step, steps, rate, tau, n_batch=4, batch_frames=2, rev_step=None):
+    def __init__(self, step, steps, rate, tau, n_batch=4, batch_frames=2, rev_step=None, reset=None):
         super().__init__(step=step, steps=steps, rate=rate, tau=tau)
         self.rev_step = rev_step
+        self.reset_int = reset
         self.n_batch = n_batch
         self.batch_frames = batch_frames
 
@@ -22,8 +23,9 @@ class BPTT_Rewind(Action):
         a = self.rollout(x0, self.rate * self.batch_frames)[:,self.rate:] # B T ...
         b = torch.cat([target[:, ti+1:ti+self.batch_frames+1] for ti in t], dim=0) # B T//R ...   
 
-        # no need to reset as long as eval does it since we only call rollout once
-
+        # need to reset imex
+        self.reset_int()
+        
         # revstep b:
         TR = b.shape[1]
         b_flat = b.reshape(B2 * TR, *space)
