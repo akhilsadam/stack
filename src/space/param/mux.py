@@ -352,7 +352,7 @@ class NNReadoutMux(SRMux):
 
     @property
     def weights(self):
-        noise = torch.randn(1, self.c, *self.spatial_shape, device=self.pos.device, dtype=self.pos.dtype)
+        noise = torch.randn(1, self.c, *self.spatial_shape, device=self.pos.device, dtype=self.pos.dtype) * 0.001
         pos = self.pos.to(dtype=noise.dtype)
         smoothed = self.net(torch.cat([noise, pos], dim=1))
         return F.tanh(smoothed).view(self.shape)
