@@ -227,7 +227,7 @@ class SSRMux(SRMux):
 
         # self.ds_shape = [s // downscale for s in self.spatial_shape]
         self.un_weights = nn.Parameter(
-            torch.randn(self.chan_out, chan, self.spatial_shape) * 0.001 
+            torch.randn(self.chan_out, chan, *self.spatial_shape) * 0.001 
         )
         coords = _make_norm_coords(self.spatial_shape, device=None, dtype=torch.float32)
         self.siren = TinySIREN(coords, c_in=chan, c_out=self.chan_out, hidden=64, w0=30.0)
