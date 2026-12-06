@@ -13,8 +13,8 @@ action:
   # name: bptt
   # name: bptt_batch
   name: bptt_rewind
-  n_batch: 16
-  batch_frames: 4
+  n_batch: 32
+  batch_frames: 8
 sym:
   name: linear
   app: apps.qg_apost_bkm._sym
