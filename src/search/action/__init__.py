@@ -60,7 +60,8 @@ def make_action(steps, rate, tau, generator=None, adapter=None, **options):
             call_kwargs["residual"] = current_adapter.residual
         if has_fmap:
             call_kwargs['fmap'] = current_adapter.fmap
-        call_kwargs['reset'] = current_adapter.reset
+        if 'reset' in accepted:
+            call_kwargs['reset'] = current_adapter.reset
         return action_cls(**call_kwargs)
 
     return build
