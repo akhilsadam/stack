@@ -11,6 +11,8 @@ action:
   # name: adjoint
   # name: bptt
   name: bptt_batch
+  n_batch: 2
+  batch_frames: 8
 sym:
   name: linear
   app: apps.qg_apost_bkm._sym
