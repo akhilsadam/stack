@@ -494,7 +494,7 @@ class Stack(nn.Module):
             # NEW loss formulation
 
             converged = i > (self._iter//2)
-            b = 0.1 if converged else 0
+            b = 1.0 if converged else 0
             loss = loss_target + b * loss_quant
 
             # converged = (loss_target < 1e-6)
