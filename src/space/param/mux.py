@@ -194,11 +194,6 @@ class SRMux(ReadoutMux):
         w = self.weights
         if w.device != stack_in.device or w.dtype != stack_in.dtype:
             w = w.to(device=stack_in.device, dtype=stack_in.dtype)
-
-        # flatten one channel
-        wf = torch.empty_like(w)
-        wf[:,1:,...] = w[:,1:,...]
-        wf[:,0,...] = w[:,0,...].mean(dim=list(range(1,len(w.shape)-1)), keepdim=True) # flat
             
         # w, stack_in = _OrthogonalPairFn.apply(w, stack_in)
         # out-first matrix contracts the channel axis: W @ x over the stack
@@ -252,7 +247,13 @@ class SSRMux(SRMux):
     def weights(self):
         wt = self._svd_rotate(F.tanh(self.un_weights))
         wt = wt / (wt.abs().mean())
-        return wt
+
+        # flatten one channel
+        wf = torch.empty_like(wt)
+        wf[:,1:,...] = wt[:,1:,...]
+        wf[:,0,...] = wt[:,0,...].mean(dim=list(range(1,len(wt.shape)-1)), keepdim=True) # flat
+
+        return wf
 
 class Sine(nn.Module):
     def forward(self, x):
