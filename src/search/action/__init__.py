@@ -9,6 +9,7 @@ from omegaconf import OmegaConf
 from .base import Action
 from .bptt import BPTT
 from .bptt_batch import BPTT_Batch
+from .bptt_rewind import BPTT_Rewind
 # from .bptt_flow import BPTT_Flow
 # from .flow import FlowMatching
 # from .random_truncated import RandomTruncatedBPTT
@@ -29,7 +30,7 @@ def _resolve_action_cls(name: str) -> type[Action]:
         and value.__module__ == module.__name__
     )
 
-
+### TODO cleanup config
 def make_action(steps, rate, tau, generator=None, adapter=None, **options):
     config = OmegaConf.merge(OmegaConf.load(Path(__file__).with_name("config.yaml")), options)
     action_cls = _resolve_action_cls(config.name)
@@ -45,6 +46,7 @@ def make_action(steps, rate, tau, generator=None, adapter=None, **options):
     has_step = "step" in accepted
     has_rstep = "rev_step" in accepted
     has_residual = "residual" in accepted
+    has_fmap = 'fmap' in accepted
 
     def build(current_adapter=adapter) -> Action:
         if current_adapter is None and (has_step or has_residual):
@@ -56,6 +58,8 @@ def make_action(steps, rate, tau, generator=None, adapter=None, **options):
             call_kwargs["rev_step"] = current_adapter.rev_step
         if has_residual:
             call_kwargs["residual"] = current_adapter.residual
+        if has_fmap:
+            call_kwargs['fmap'] = current_adapter.fmap
         return action_cls(**call_kwargs)
 
     return build

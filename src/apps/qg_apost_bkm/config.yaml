@@ -10,9 +10,10 @@ eval_rate: 10
 action:
   # name: adjoint
   # name: bptt
-  name: bptt_batch
+  # name: bptt_batch
+  name: bptt_rewind
   n_batch: 2
-  batch_frames: 8
+  batch_frames: 4
 sym:
   name: linear
   app: apps.qg_apost_bkm._sym
@@ -28,7 +29,7 @@ seed: 86
 seq_len: 2
 chan: 4
 lr: 0.25
-_iter: 2000
+_iter: 500
 
 ## max seq len 12
 # PDE: q psi jacobian neg q lap 0.01 x * * +
