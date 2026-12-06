@@ -225,12 +225,12 @@ class SSRMux(SRMux):
     def __init__(self, chan, grid, chan_out=1, downscale=8):
         super().__init__(chan, grid, chan_out=chan_out)
 
-        self.ds_shape = [s // downscale for s in self.spatial_shape]
+        # self.ds_shape = [s // downscale for s in self.spatial_shape]
         self.un_weights = nn.Parameter(
-            torch.randn(self.chan_out, chan, *self.ds_shape) * 0.001 
+            torch.randn(self.chan_out, chan, self.spatial_shape) * 0.001 
         )
 
-        self.upscale = lambda x: F.upsample(x, size=self.spatial_shape, mode='bilinear') # mode needs to be set as param
+        # self.upscale = lambda x: F.upsample(x, size=self.spatial_shape, mode='bilinear') # mode needs to be set as param
 
         # self.weights.scaling_factor = math.prod(self.spatial_shape)
 
