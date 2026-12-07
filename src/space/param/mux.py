@@ -264,6 +264,8 @@ class SSRMux(SRMux):
         w = self.un_weights
         w = w / (w.abs().mean())
 
+        w = F.tanh(w / 0.1)
+
 
         lf = self.pool(w)
         hf = w - lf
@@ -281,7 +283,7 @@ class SSRMux(SRMux):
 
         wf = wf / wf.mean(dim=list(range(2,len(wt.shape))), keepdim=True) 
 
-        return F.tanh(wf)
+        return wf
 
 class Sine(nn.Module):
     def forward(self, x):
