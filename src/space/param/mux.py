@@ -91,6 +91,7 @@ class TernaryMuxV4(Mux, nn.Module):
     def __init__(self):
         self._init_geometry()
         self.weights = self._init_matrix(0.001)
+        self.scale = 0.001
 
     def term_entropy(self, p):
         flat = p.reshape(p.shape[0], -1)
@@ -101,8 +102,12 @@ class TernaryMuxV4(Mux, nn.Module):
         field = mag_field(working_set) if self.SPATIAL else None
         m = field if field is not None else mag(working_set)
         self._cached_alive = (m > 1e-10).detach()
-        q = self.weights
+        q = self.weights * self.scale
         return q, q, 0.0
+
+    def _report_weights(self):
+        # (C_out, C_in, n, *spatial) -> (n, C_out, C_in, *spatial)
+        return self.weights.detach().movedim(2, 0) * self.scale
 
     def channel_report(self, *args, **kwargs):
         # report the matrix term-first; alive already leads with the term axis
@@ -227,7 +232,7 @@ class SSRMux(SRMux):
 
         # self.ds_shape = [s // downscale for s in self.spatial_shape]
         self.un_weights = nn.Parameter(
-            torch.randn(self.chan_out, chan, *self.spatial_shape) * 0.000001 
+            torch.randn(self.chan_out, chan, *self.spatial_shape) * 0.001 
         )
 
         self.pool = nn.Sequential(
