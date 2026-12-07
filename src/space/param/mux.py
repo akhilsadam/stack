@@ -269,9 +269,9 @@ class SSRMux(SRMux):
         hf = w - lf
 
         hf = hf + (F.softshrink(hf, 0.25) - hf).detach()
+        hf = hf + (self._median(hf) - hf).detach()
         w = lf + hf
-
-        w = w + (self._median(w) - w).detach()
+               
 
         wt = self._svd_rotate(F.tanh(w))
 
