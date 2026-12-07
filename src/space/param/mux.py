@@ -262,13 +262,13 @@ class SSRMux(SRMux):
 
         
         w = self.un_weights
-        w = w / (w.abs().mean())
+        # w = w / (w.abs().mean())
 
 
         lf = self.pool(w)
         hf = w - lf
 
-        hf = hf + (F.softshrink(hf, 0.25) - hf).detach() #* (w.abs().mean().detach().item())
+        hf = hf + (F.softshrink(hf, 0.25 * (w.abs().mean().detach().item())) - hf).detach() #
         w = lf + hf
                
         # wt = self._svd_rotate(F.tanh(w))
@@ -279,7 +279,7 @@ class SSRMux(SRMux):
         wf[:,1:,...] = wt[:,1:,...] # demean
         wf[:,0,...] = 1.0 #wt[:,0,...].mean(dim=list(range(1,len(wt.shape)-1)), keepdim=True) # flat
 
-        wf = wf / wf.mean(dim=list(range(2,len(wt.shape))), keepdim=True) 
+        # wf = wf / wf.mean(dim=list(range(2,len(wt.shape))), keepdim=True) 
 
         return wf
 
