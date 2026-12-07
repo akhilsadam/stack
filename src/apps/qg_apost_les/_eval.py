@@ -332,8 +332,9 @@ class Evaluator(nn.Module):
         q_phys = 4 * torch.rand(self.batch, self.param.grid.Ny, self.param.grid.Nx, device=self.device) - 2
         # keep the channel axis: the stack reads and writes (B, C, H, W), and
         # the plot's [0, 0] indexes batch and channel to reach the (H, W) field
-        self.q_phys = self.solver.nn_step(q_phys, n_steps=int(self.spinup_T / self.spinup_dt), dt=self.spinup_dt) # BTCHW
-        self.norm = torch.linalg.norm(self.q_phys[0])
+        q_phys = self.solver.nn_step(q_phys, n_steps=int(self.spinup_T / self.spinup_dt), dt=self.spinup_dt) # BTCHW
+        self.norm = torch.linalg.norm(q_phys[:, -1])
+        _q_phys = q_phys[:, -1]
         
         # get cloned caches & states
         self.base_solver = QG(self.base_param)
@@ -346,12 +347,17 @@ class Evaluator(nn.Module):
         # rollout true and unclosed trajectories
         with torch.no_grad():
             target_action = self.build_action(QGAction(self.solver, self.dt, self.param.integrator))
-            q_target = target_action.rollout(self.q_phys[:, -1], self.train_steps)
 
             # LES
             def down(q):
                 qh = to_spectral(q)[...,:self.base_param.grid.Ny,:self.base_param.grid.Nx//2 + 1]
                 return to_physical(self.base_solver.derivative.dealias(qh))
+
+            q_target = target_action.rollout(_q_phys, self.train_steps, postprocess=down)
+            print(q_target.shape)
+
+            self.q_phys = down(_q_phys)
+    
 
             self._train_target = target_action.sample(q_target)
 
@@ -369,7 +375,7 @@ class Evaluator(nn.Module):
         def check(name, x):
             assert torch.isfinite(x).all().item(), f'{name} is not finite, likely CFL violation in spin-up'
 
-        check("spin-up", self.q_phys[:, -1])
+        check("spin-up", self.q_phys)
         check("target", self._target)
 
         self.cache_explicit_opt = self.base_solver.operator
@@ -432,7 +438,7 @@ class Evaluator(nn.Module):
 
     def loss(self, closure, **kwargs):
         self.update_operator(self.closed_solver, closure, kwargs)
-        return self.closed_action(self.q_phys[:, -1].detach(), self._train_target)
+        return self.closed_action(self.q_phys.detach(), self._train_target)
 
     def metric(self, y_hat, y):
         L = y_hat.shape[1]
