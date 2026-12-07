@@ -231,8 +231,8 @@ class SSRMux(SRMux):
         )
 
         self.pool = nn.Sequential(
-            nn.CircularPad2d(3),
-            nn.AvgPool2d(kernel_size=7, stride=1, padding=0),
+            nn.CircularPad2d(5),
+            nn.AvgPool2d(kernel_size=11, stride=1, padding=0),
         )
 
     def _svd_rotate(self, raw: torch.Tensor):
@@ -268,11 +268,9 @@ class SSRMux(SRMux):
         lf = self.pool(w)
         hf = w - lf
 
-        hf = hf + (self._median(hf) - hf).detach()
         hf = hf + (F.softshrink(hf, 0.25) - hf).detach()
         w = lf + hf
                
-
         wt = self._svd_rotate(F.tanh(w))
 
         # flatten one channel
