@@ -271,7 +271,8 @@ class SSRMux(SRMux):
         hf = hf + (F.softshrink(hf, 0.25) - hf).detach()
         w = lf + hf
                
-        wt = self._svd_rotate(F.tanh(w))
+        # wt = self._svd_rotate(F.tanh(w))
+        wt = F.tanh(w)
 
         # flatten one channel
         wf = torch.empty_like(wt)
