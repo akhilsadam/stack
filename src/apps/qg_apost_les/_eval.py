@@ -236,8 +236,8 @@ class Evaluator(nn.Module):
 
         self.param = OmegaConf.create({
             "grid": {
-                "Nx": grid_size,
-                "Ny": grid_size,
+                "Nx": grid_size * self.LES_downsample,
+                "Ny": grid_size * self.LES_downsample,
                 "Lx": 6.283185307179586 * grid_size/64,
                 "Ly": 6.283185307179586 * grid_size/64,
                 "precision": "float32",
@@ -284,8 +284,8 @@ class Evaluator(nn.Module):
 
 
         self.base_param = self.param.copy()
-        self.base_param.grid.Nx = self.param.grid.Nx // self.LES_downsample
-        self.base_param.grid.Ny = self.param.grid.Ny // self.LES_downsample
+        self.base_param.grid.Nx = grid_size
+        self.base_param.grid.Ny = grid_size
 
         self.solver = QG(self.param)
     

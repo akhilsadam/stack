@@ -23,7 +23,7 @@ sym:
   name: linear
   app: apps.qg_apost_bkm._sym
 
-grid: [1, 1, 128, 128]
+grid: [1, 1, 32, 32]
 
 readout: ternary
 # readout: spatial
