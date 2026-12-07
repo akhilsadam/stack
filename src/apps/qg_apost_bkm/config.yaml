@@ -4,7 +4,7 @@ init: <unk>
 dt: 0.001
 spinup_dt: 0.001
 spinup_T: 50
-train_steps: 50000
+train_steps: 200000
 test_steps: 100
 eval_steps: 5000
 eval_rate: 2
@@ -19,7 +19,7 @@ sym:
   name: linear
   app: apps.qg_apost_bkm._sym
 
-grid: [1, 1, 64, 64]
+grid: [1, 1, 128, 128]
 # readout: ternary
 # readout: spatial
 readout: ssr

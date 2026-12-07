@@ -262,7 +262,7 @@ class Evaluator(nn.Module):
             }, 
             "mask": {
                 "function": "circular",
-                "r": 1.7,  # pi/5
+                "r": 2,  # pi/5
                 "x_center": 0.25,  # Position cylinder at 1/4 domain
                 "y_center": 0.5,
             },     
