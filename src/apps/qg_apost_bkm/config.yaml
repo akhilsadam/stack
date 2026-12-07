@@ -17,7 +17,7 @@ action:
   # n_batch: 32
   n_batch: 64
   # batch_frames: 1
-  batch_frames: 2
+  batch_frames: 4
 sym:
   name: linear
   app: apps.qg_apost_bkm._sym
