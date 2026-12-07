@@ -214,7 +214,7 @@ class Stack(nn.Module):
         # self.output_temp = 1.0
 
         self._iter = kwargs.get('_iter', 2000)
-        self.output_scale = kwargs.get('_out_scale', 1/0)
+        self.output_scale = kwargs.get('_out_scale', 1.0)
 
     def T(self, temp, scale=1.0):
         return scale * F.sigmoid(temp) + eps # 0.01
