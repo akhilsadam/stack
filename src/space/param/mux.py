@@ -272,7 +272,7 @@ class SSRMux(SRMux):
         w = lf + hf
                
         # wt = self._svd_rotate(F.tanh(w))
-        wt = F.tanh(w / 10)
+        wt = w
 
         # flatten one channel
         wf = torch.empty_like(wt)
