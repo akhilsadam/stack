@@ -272,7 +272,7 @@ class SSRMux(SRMux):
         w = lf + hf
                
         # wt = self._svd_rotate(F.tanh(w))
-        wt = F.tanh(w)
+        wt = w
 
         # flatten one channel
         wf = torch.empty_like(wt)
@@ -281,7 +281,7 @@ class SSRMux(SRMux):
 
         wf = wf / wf.mean(dim=list(range(2,len(wt.shape))), keepdim=True) 
 
-        return wf
+        return F.tanh(wf)
 
 class Sine(nn.Module):
     def forward(self, x):
