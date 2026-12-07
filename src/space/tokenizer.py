@@ -187,8 +187,9 @@ class Stack(nn.Module):
         self.capacity = kwargs.get("capacity", 4)
         # `chan` is the hidden width: the stack carries that many channels and
         # the ops mix their terms through a matrix instead of a linear
-        # combination.  The vocab's grid already carries it (see Vocab).
-        self.chan = self.vocab.shape[1] if len(self.vocab.shape) >= 3 else 1
+        # combination. 
+        self.chan = kwargs.get('chan', 1)
+        self.chan_out = kwargs.get('chan_out', 1)
         self.grid = tuple(self.vocab.shape)
 
         # self.stack = self.init_stack
