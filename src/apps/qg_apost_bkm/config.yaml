@@ -29,7 +29,7 @@ readout: ssr
 seed: 86
 seq_len: 2
 chan: 4
-lr: 0.25
+lr: 0.00025
 _iter: 8000
 
 ## max seq len 12
