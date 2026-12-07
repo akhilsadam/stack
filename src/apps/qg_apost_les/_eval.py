@@ -349,8 +349,9 @@ class Evaluator(nn.Module):
             q_target = target_action.rollout(self.q_phys[:, -1], self.train_steps)
 
             # LES
-            q_target = torch.fft.ifft2(torch.fft.fft2(q_target)[...,:self.base_param.grid.Ny,:self.base_param.grid.Nx])
-            q_target = to_physical(self.base_solver.derivative.dealias(to_spectral(q_target)))
+            def down(q):
+                qh = to_spectral(q)[...,:self.base_param.grid.Ny,:self.base_param.grid.Nx//2 + 1]
+                return to_physical(self.base_solver.derivative.dealias(qh))
 
             self._train_target = target_action.sample(q_target)
 

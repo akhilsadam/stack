@@ -17,17 +17,20 @@ class Action(ABC):
         self.rate = rate
         self.tau = tau
 
-    def rollout(self, initial, steps=None):
+    def rollout(self, initial, steps=None, postprocess=None):
         frames = [initial[:, None]]
         q = initial
         n0 = torch.linalg.norm(q)
         for _ in range(self.steps if steps is None else steps):
             q = self.step(q)
-            
+
             if torch.linalg.norm(q) > 20 * n0:
                 q = F.tanh(q) # clamp
 
-            frames.append(q[:, None])
+            if postprocess is None:
+                frames.append(q[:, None])
+            else:
+                frames.append(postprocess(q[:, None]))
         return torch.cat(frames, dim=1)
 
     def sample(self, trajectory):
