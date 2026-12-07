@@ -275,7 +275,7 @@ class SSRMux(SRMux):
 
         # flatten one channel
         wf = torch.empty_like(wt)
-        wf[:,1:,...] = wt[:,1:,...]
+        wf[:,1:,...] = wt[:,1:,...] - wt[:,1:,...].mean(dim=list(range(1,len(wt.shape)-1)), keepdim=True) # demean
         wf[:,0,...] = wt[:,0,...].mean(dim=list(range(1,len(wt.shape)-1)), keepdim=True) # flat
 
         wf = wf / wf.mean(dim=list(range(2,len(wt.shape))), keepdim=True) 
