@@ -90,7 +90,7 @@ class TernaryMuxV4(Mux, nn.Module):
 
     def __init__(self):
         self._init_geometry()
-        self.weights = self._init_matrix(0.00001)
+        self.weights = self._init_matrix(0.001)
 
     def term_entropy(self, p):
         flat = p.reshape(p.shape[0], -1)

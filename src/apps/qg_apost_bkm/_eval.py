@@ -374,7 +374,7 @@ class Evaluator(nn.Module):
                 x=self.x, y=self.y,
                 dx_func=self.dx_func, dy_func=self.dy_func,
                 lap_func=self.lap_func, invlap_func=self.invlap_func, **kwargs
-            )[:,0,:,:] # * self.dt # BHW, (v-pred ~= NN x-pred * dt) rather than (v-pred cond. on dt) # or instead just rescale learning rate...
+            )[:,0,:,:] # BHW, (v-pred ~= NN x-pred * dt) rather than (v-pred cond. on dt) # or instead just rescale learning rate...
             pi_h = self.closed_solver.derivative.dealias(to_spectral(pi))
             return f + pi_h
 
@@ -394,7 +394,7 @@ class Evaluator(nn.Module):
 
     def loss(self, closure, **kwargs):
         self.update_operator(self.closed_solver, closure, kwargs)
-        return self.closed_action(self.q_phys[:, -1].detach(), self._train_target)
+        return self.closed_action(self.q_phys[:, -1].detach(), self._train_target) * self.dt # integrated error needs dt scaling
 
     def metric(self, y_hat, y):
         L = y_hat.shape[1]
