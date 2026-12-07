@@ -353,16 +353,16 @@ class Evaluator(nn.Module):
                 qh = to_spectral(q)[...,:self.base_param.grid.Ny,:self.base_param.grid.Nx//2 + 1]
                 return to_physical(self.base_solver.derivative.dealias(qh))
 
-            q_target = target_action.rollout(_q_phys, self.train_steps, postprocess=down)
+            q_target = target_action.rollout(_q_phys, self.train_steps + self.eval_steps, postprocess=down)
             print(q_target.shape)
 
             self.q_phys = down(_q_phys)
     
 
-            self._train_target = target_action.sample(q_target)
+            self._train_target = target_action.sample(q_target[:, :self.train_steps+1])
 
-            self._eval_q = q_target[:, -1]
-            _target = target_action.rollout(self._eval_q, self.eval_steps)
+            self._eval_q = q_target[:, self.train_steps]
+            _target = q_target[:,self.train_steps:]
             self._test_target = _target[:,self.test_steps]
             self._target = target_action.sample(_target)
             
