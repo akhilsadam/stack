@@ -248,6 +248,15 @@ class SSRMux(SRMux):
         eig_fields = vh.reshape(c_out, c_in, *spatial)
         return eig_fields
 
+    def _median(x_2d: torch.Tensor) -> torch.Tensor:
+        """3x3 spatial median for (..., H, W) using replicate padding."""
+        shape = x_2d.shape
+        x_2d = x_2d.reshape(-1, 1, *shape[-2:])
+        padded = F.pad(x_2d, (1, 1, 1, 1), mode="replicate")  # (M, 1, H+2, W+2)
+        patches = F.unfold(padded, kernel_size=3)  # (M, 9, H*W)
+        med = patches.median(dim=1).values  # (M, H*W)
+        return med.reshape(shape)
+
     @property
     def weights(self):
 
@@ -261,6 +270,8 @@ class SSRMux(SRMux):
 
         hf = hf + (F.softshrink(hf, 0.25) - hf).detach()
         w = lf + hf
+
+        w = w + (self._median(w) - w).detach()
 
         wt = self._svd_rotate(F.tanh(w))
 
