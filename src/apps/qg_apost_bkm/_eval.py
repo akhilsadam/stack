@@ -415,16 +415,19 @@ class Evaluator(nn.Module):
 
         panels = [
             (f"Base ω ({self.steps}-step ULES)", base_2d),
-            ("soft closed ω (LES)", soft_2d),
-            ("hard closed ω (LES)", hard_2d),
+            # ("soft closed ω (LES)", soft_2d),
+            # ("hard closed ω (LES)", hard_2d),
+            ("closed ω (LES)", hard_2d),
             ("DNS ω", dns_2d),
             ("y - base", dns_2d - base_2d),
-            ("soft closure only (signal)", soft_2d - base_2d),
-            ("hard closure only (signal)", hard_2d - base_2d),
-            ("soft closure err", soft_2d - dns_2d),
+            # ("soft closure only (signal)", soft_2d - base_2d),
+            # ("hard closure only (signal)", hard_2d - base_2d),
+            ("closure only (signal)", hard_2d - base_2d),
+            # ("soft closure err", soft_2d - dns_2d),
+            ("closure err", soft_2d - dns_2d),
         ]
 
-        fig, axs = plt.subplots(2, 4, figsize=(20, 10))
+        fig, axs = plt.subplots(2, 3, figsize=(20, 10))
         for ax, (title, arr) in zip(axs.flat, panels):
             lim = float(arr.abs().max().item()) or 1.0
             im = ax.imshow(arr, cmap=draw.cmap, vmin=-lim, vmax=lim)
