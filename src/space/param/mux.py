@@ -248,7 +248,7 @@ class SSRMux(SRMux):
         eig_fields = vh.reshape(c_out, c_in, *spatial)
         return eig_fields
 
-    def _median(x_2d: torch.Tensor) -> torch.Tensor:
+    def _median(self, x_2d: torch.Tensor) -> torch.Tensor:
         """3x3 spatial median for (..., H, W) using replicate padding."""
         shape = x_2d.shape
         x_2d = x_2d.reshape(-1, 1, *shape[-2:])
