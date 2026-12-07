@@ -197,7 +197,7 @@ class Stack(nn.Module):
         # the read-out: a mux that mixes the stack's channels into the single
         # output channel.  Its type is chosen from config, like the ops'.
         self.readout = _readout_mux(kwargs.get("readout", "ternary"))(
-            chan=self.chan, grid=self.grid
+            chan=self.chan, chan_out=self.chan_out, grid=self.grid
         )
 
         self.pool = nn.Sequential(

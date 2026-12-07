@@ -159,12 +159,22 @@ def build_vocab(**_kwargs) -> Vocab:
 
         
         # ("lω", 0, lambda stack, **kwargs: kwargs.get("lap_func", lambda z: z)(kwargs.get("q", 0.0))),
-        (r"\omega", 0, lambda stack, **kwargs: kwargs.get("q", 0.0)),
-        (r"\psi", 0, lambda stack, **kwargs: kwargs.get("psi", 0.0)),
+        # (r"\omega", 0, lambda stack, **kwargs: kwargs.get("q", 0.0)),
+        # (r"\psi", 0, lambda stack, **kwargs: kwargs.get("psi", 0.0)),
         # ("u", 0, lambda stack, **kwargs: kwargs.get("u", 0.0)),
         # ("v", 0, lambda stack, **kwargs: kwargs.get("v", 0.0)),
         # ("x", 0, lambda stack, **kwargs: kwargs.get("x", 0.0)),
         # ("y", 0, lambda stack, **kwargs: kwargs.get("y", 0.0)),
+        # (r"\overline{u}_{0}", 0, lambda stack, **kwargs: kwargs.get("u", 0.0)),
+        # (r"\overline{u}_{1}", 0, lambda stack, **kwargs: kwargs.get("v", 0.0)),
+
+        (r"\delta_{x_{0}} \frac{\partial \overline{u}_{0}}{\partial x_{0}}", 0, lambda stack, **kwargs: kwargs.get("dudx", 0.0)),
+        (r"\delta_{x_{1}} \frac{\partial \overline{u}_{0}}{\partial x_{1}}", 0, lambda stack, **kwargs: kwargs.get("dudy", 0.0)),
+        (r"\delta_{x_{1}} \frac{\partial \overline{u}_{1}}{\partial x_{1}}", 0, lambda stack, **kwargs: kwargs.get("dvdy", 0.0)),
+        (r"\delta_{x_{0}} \frac{\partial \overline{u}_{1}}{\partial x_{0}}", 0, lambda stack, **kwargs: kwargs.get("dvdx", 0.0)),
+        (r"\delta \lvert \nabla \overline{\omega} \rvert", 0, lambda stack, **kwargs: kwargs.get("gw_mag", 0.0)),
+
+
         (r"\delta_{x} dx", 1, lambda stack, **kwargs: kwargs.get("dx_func", lambda z: z)(stack[-1])),
         (r"\delta_{y} dy", 1, lambda stack, **kwargs: kwargs.get("dy_func", lambda z: z)(stack[-1])),
         (r"\delta^2 \nabla^2", 1, lambda stack, **kwargs: kwargs.get("lap_func", lambda z: z)(stack[-1])),
@@ -219,6 +229,8 @@ class Evaluator(nn.Module):
         self.spinup_dt = kwargs.get('spinup_dt', self.dt) 
         self.spinup_T = kwargs.get('spinup_T', 10) 
 
+        self.LES_downsample = kwargs.get('LES_downsample', 4) 
+
         
         print(f"Target PDE: {self.target_pde}")
 
@@ -272,9 +284,8 @@ class Evaluator(nn.Module):
 
 
         self.base_param = self.param.copy()
-        self.base_param.pde.rpn = self.base_pde
-        self.base_param.pde.penalty = 0.0
-        self.base_param.mask = None
+        self.base_param.Nx = self.base_param.Nx // self.LES_downsample
+        self.base_param.Ny = self.base_param.Ny // self.LES_downsample
 
         self.solver = QG(self.param)
     
@@ -362,20 +373,41 @@ class Evaluator(nn.Module):
         psi = to_physical(state.ph)[:,None,...]
         u = to_physical(state.uh)[:,None,...]
         v = to_physical(state.vh)[:,None,...]
-        return {'q': q, 'psi': psi, 'u': u, 'v': v}
+        dqdx = self.dx_func(q)
+        dqdy = self.dy_func(q)
+        return {
+            'q': q, 'psi': psi, 'u': u, 'v': v,
+            'dudx': self.dx_func(u),
+            'dudy': self.dy_func(u),
+            'dvdx': self.dx_func(v),
+            'dvdy': self.dy_func(v),
+            'dqdx': dqdx,
+            'dqdy': dqdy,
+            'gw_mag': torch.sqrt(dqdx.pow(2) + dqdy.pow(2) + 1e-15),
+        }
 
     def update_operator(self, solver, closure, kwargs):
         self.closed_solver.int = Integrator(self.param.integrator) # reset integrator
 
         def wrap(state):
             f = self.cache_explicit_opt.source(state)
-            pi = closure(
-                **self.get_fields(state),
+            fields = self.get_fields(state)
+            outs = closure(
+                **fields,
                 x=self.x, y=self.y,
                 dx_func=self.dx_func, dy_func=self.dy_func,
                 lap_func=self.lap_func, invlap_func=self.invlap_func, **kwargs
-            )[:,0,:,:] #* self.dt # BHW, (v-pred ~= NN x-pred * dt) rather than (v-pred cond. on dt) # or instead just rescale learning rate...
+            )
+            # [:,0,:,:] #* self.dt # BHW, (v-pred ~= NN x-pred * dt) rather than (v-pred cond. on dt) # or instead just rescale learning rate...
+            # pi_h = self.closed_solver.derivative.dealias(to_spectral(pi))
+
+            # Diffusive closure (4x4):
+            dx = outs[:,0,...] * fields['dqdx'] + outs[:,1,...] * fields['dqdy']
+            dy = outs[:,2,...] * fields['dqdx'] + outs[:,3,...] * fields['dqdy']
+            pi = - (self.dx_func(dx) + self.dy_func(dy))
+
             pi_h = self.closed_solver.derivative.dealias(to_spectral(pi))
+
             return f + pi_h
 
         solver.operator.source = wrap

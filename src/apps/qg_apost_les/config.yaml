@@ -2,37 +2,41 @@ base_PDE: q psi jacobian neg
 PDE: q lap 0.005 *
 init: <unk>
 dt: 0.001
+_out_scale: 0.001
 spinup_dt: 0.001
 spinup_T: 50
 train_steps: 200000
 test_steps: 100
 eval_steps: 5000
+LES_downsample: 4
 eval_rate: 2
 action:
   # name: adjoint
   # name: bptt
   name: bptt_batch
   # name: bptt_rewind
-  # n_batch: 64
-  n_batch: 32
-  # batch_frames: 4
-  batch_frames: 2
+  # n_batch: 32
+  n_batch: 64
+  # batch_frames: 1
+  batch_frames: 4
 sym:
   name: linear
   app: apps.qg_apost_bkm._sym
 
 grid: [1, 1, 128, 128]
-# readout: ternary
+
+readout: ternary
 # readout: spatial
-readout: ssr
+# readout: ssr
 # readout: siren
 # readout: nn
 
 seed: 86
-seq_len: 2
-chan: 4
+seq_len: 1
+chan: 5
+chan_out: 4
 lr: 0.25
-_iter: 8000
+_iter: 200
 
 ## max seq len 12
 # PDE: q psi jacobian neg q lap 0.01 x * * +
