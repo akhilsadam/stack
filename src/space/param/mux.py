@@ -268,8 +268,8 @@ class SSRMux(SRMux):
         lf = self.pool(w)
         hf = w - lf
 
-        hf = hf + (F.softshrink(hf, 0.25) - hf).detach()
         hf = hf + (self._median(hf) - hf).detach()
+        hf = hf + (F.softshrink(hf, 0.25) - hf).detach()
         w = lf + hf
                
 
