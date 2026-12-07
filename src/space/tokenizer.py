@@ -393,7 +393,7 @@ class Stack(nn.Module):
             ops=ops,
             scales=torch.stack(scales) if scales else torch.zeros(0),
             offsets=torch.stack(offsets) if offsets else torch.zeros(0),
-            readout=self.readout.weight_tensor().cpu(), # * self.output_scale,
+            readout=self.readout.weight_tensor().cpu() * self.output_scale,
             names=[self.vocab.id_to_token.get(i, "t{}".format(i))
                    for i in range(len(self.vocab))],
             # each name's arity travels with it: an arity-0 name is a
