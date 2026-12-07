@@ -18,7 +18,7 @@ class Action(ABC):
         self.tau = tau
 
     def rollout(self, initial, steps=None, postprocess=None):
-        frames = [initial[:, None]]
+        frames = [initial[:, None]] if postprocess is None else [postprocess(initial[:, None])] 
         q = initial
         n0 = torch.linalg.norm(q)
         for _ in range(self.steps if steps is None else steps):
