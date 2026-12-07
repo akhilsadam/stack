@@ -278,13 +278,13 @@ class Stack(nn.Module):
         # assign cached vars
         self._term_entropy = self._term_entropy + _entropy
 
-        out = self.readout(stack[-1] * self.output_scale) # assumed linear
+        out = self.readout(stack[-1]) # assumed linear
         # last element, read out to one channel
         # a 1D app has no channel slot of its own, so the read-out's single
         # channel is squeezed away -- the output keeps the app's own shape
         if not self.vocab.had_channels:
             out = out.squeeze(1)
-        return out
+        return out * self.output_scale
 
     @torch.no_grad()
     def report(self, threshold = 0.05):
@@ -393,7 +393,7 @@ class Stack(nn.Module):
             ops=ops,
             scales=torch.stack(scales) if scales else torch.zeros(0),
             offsets=torch.stack(offsets) if offsets else torch.zeros(0),
-            readout=self.readout.weight_tensor().cpu() * self.output_scale,
+            readout=self.readout.weight_tensor().cpu(), # * self.output_scale,
             names=[self.vocab.id_to_token.get(i, "t{}".format(i))
                    for i in range(len(self.vocab))],
             # each name's arity travels with it: an arity-0 name is a

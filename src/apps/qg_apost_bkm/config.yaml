@@ -17,7 +17,7 @@ action:
   # n_batch: 32
   n_batch: 64
   # batch_frames: 1
-  batch_frames: 4
+  batch_frames: 2
 sym:
   name: linear
   app: apps.qg_apost_bkm._sym
@@ -33,7 +33,7 @@ seed: 86
 seq_len: 2
 chan: 4
 lr: 0.25
-_iter: 16000
+_iter: 8000
 
 ## max seq len 12
 # PDE: q psi jacobian neg q lap 0.01 x * * +
