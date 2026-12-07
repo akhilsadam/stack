@@ -13,7 +13,7 @@ action:
   # name: bptt
   name: bptt_batch
   # name: bptt_rewind
-  n_batch: 64
+  n_batch: 32
   # n_batch: 32
   batch_frames: 1
   # batch_frames: 2
