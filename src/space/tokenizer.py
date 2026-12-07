@@ -214,6 +214,7 @@ class Stack(nn.Module):
         # self.output_temp = 1.0
 
         self._iter = kwargs.get('_iter', 2000)
+        self.output_scale = kwargs.get('_out_scale', 1/0)
 
     def T(self, temp, scale=1.0):
         return scale * F.sigmoid(temp) + eps # 0.01
@@ -277,7 +278,8 @@ class Stack(nn.Module):
         # assign cached vars
         self._term_entropy = self._term_entropy + _entropy
 
-        out = self.readout(stack[-1]) # last element, read out to one channel
+        out = self.readout(stack[-1] / self.output_scale) * self.output_scale # assumed linear
+        # last element, read out to one channel
         # a 1D app has no channel slot of its own, so the read-out's single
         # channel is squeezed away -- the output keeps the app's own shape
         if not self.vocab.had_channels:
@@ -484,7 +486,7 @@ class Stack(nn.Module):
             loss_temp = self.T(self.temp).pow(2.0).mean()
             loss_gate = self.T(self.gate_temp).pow(2.0).mean()
 
-            x = self.readout.weights
+            # x = self.readout.weights
             # w = x.abs().mean()
             # y = x / w
             # y = torch.round(y) * w # quantized

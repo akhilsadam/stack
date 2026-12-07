@@ -2,6 +2,7 @@ base_PDE: q psi jacobian neg
 PDE: q lap 0.005 *
 init: <unk>
 dt: 0.001
+output_scale: 0.001
 spinup_dt: 0.001
 spinup_T: 50
 train_steps: 200000
