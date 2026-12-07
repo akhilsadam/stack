@@ -278,7 +278,7 @@ class Stack(nn.Module):
         # assign cached vars
         self._term_entropy = self._term_entropy + _entropy
 
-        out = self.readout(stack[-1] / self.output_scale) * self.output_scale # assumed linear
+        out = self.readout(stack[-1] * self.output_scale) / self.output_scale # assumed linear
         # last element, read out to one channel
         # a 1D app has no channel slot of its own, so the read-out's single
         # channel is squeezed away -- the output keeps the app's own shape
