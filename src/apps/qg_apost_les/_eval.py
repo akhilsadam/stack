@@ -284,8 +284,8 @@ class Evaluator(nn.Module):
 
 
         self.base_param = self.param.copy()
-        self.base_param.grid.Nx = self.base_param.grid.Nx // self.LES_downsample
-        self.base_param.grid.Ny = self.base_param.grid.Ny // self.LES_downsample
+        self.base_param.grid.Nx = self.param.grid.Nx // self.LES_downsample
+        self.base_param.grid.Ny = self.param.grid.Ny // self.LES_downsample
 
         self.solver = QG(self.param)
     
@@ -301,8 +301,8 @@ class Evaluator(nn.Module):
 
         # --- Precompute fixed grid fields ---
         y, x = torch.meshgrid(
-            torch.linspace(0, self.param.grid.Ly, self.param.grid.Ny, device=self.param.grid.device),
-            torch.linspace(0, self.param.grid.Lx, self.param.grid.Nx, device=self.param.grid.device),
+            torch.linspace(0, self.base_param.grid.Ly, self.base_param.grid.Ny, device=self.base_param.grid.device),
+            torch.linspace(0, self.base_param.grid.Lx, self.base_param.grid.Nx, device=self.base_param.grid.device),
             indexing='ij'
         )
         self.register_buffer("x", x[None,None,...].expand(self.batch, -1, -1, -1))
@@ -347,6 +347,11 @@ class Evaluator(nn.Module):
         with torch.no_grad():
             target_action = self.build_action(QGAction(self.solver, self.dt, self.param.integrator))
             q_target = target_action.rollout(self.q_phys[:, -1], self.train_steps)
+
+            # LES
+            q_target = torch.fft.ifft2(torch.fft.fft2(q_target)[...,:self.base_param.grid.Ny,:self.base_param.grid.Nx])
+            q_target = to_physical(self.base_solver.derivative.dealias(to_spectral(q_target)))
+
             self._train_target = target_action.sample(q_target)
 
             self._eval_q = q_target[:, -1]
