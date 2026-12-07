@@ -18,7 +18,7 @@ def plot_weight_projection(stack: WeightStack, path=None, equation_latex=None):
 
     values = torch.cat([weights.reshape(-1), const_w.reshape(-1)])
     scale = weight_scale(values)
-    cell_w, cell_h, const_h, gap = 1.05, 0.78, 0.52, 0.22
+    cell_w, cell_h, const_h, gap = 1.25, 0.78, 0.52, 0.22
     ro_w = cell_w + 0.55
     figure = Figure(
         (2.1 + n_ops * (cell_w + gap) + ro_w, 1.6 + n_terms * (cell_h + 0.1) + const_h),
