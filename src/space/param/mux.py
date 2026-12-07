@@ -227,7 +227,7 @@ class SSRMux(SRMux):
 
         # self.ds_shape = [s // downscale for s in self.spatial_shape]
         self.un_weights = nn.Parameter(
-            torch.randn(self.chan_out, chan, *self.spatial_shape) * 0.001 
+            torch.randn(self.chan_out, chan, *self.spatial_shape) * 0.000001 
         )
 
         self.pool = nn.Sequential(
