@@ -231,8 +231,8 @@ class SSRMux(SRMux):
         )
 
         self.pool = nn.Sequential(
-            nn.CircularPad2d(5),
-            nn.AvgPool2d(kernel_size=11, stride=1, padding=0),
+            nn.CircularPad2d(3),
+            nn.AvgPool2d(kernel_size=7, stride=1, padding=0),
         )
 
     def _svd_rotate(self, raw: torch.Tensor):
@@ -252,7 +252,7 @@ class SSRMux(SRMux):
         """3x3 spatial median for (..., H, W) using replicate padding."""
         shape = x_2d.shape
         x_2d = x_2d.reshape(-1, 1, *shape[-2:])
-        padded = F.pad(x_2d, (1, 1, 1, 1), mode="replicate")  # (M, 1, H+2, W+2)
+        padded = F.pad(x_2d, (1, 1, 1, 1), mode="circular")  # (M, 1, H+2, W+2)
         patches = F.unfold(padded, kernel_size=3)  # (M, 9, H*W)
         med = patches.median(dim=1).values  # (M, H*W)
         return med.reshape(shape)
@@ -275,7 +275,7 @@ class SSRMux(SRMux):
 
         # flatten one channel
         wf = torch.empty_like(wt)
-        wf[:,1:,...] = wt[:,1:,...] - wt[:,1:,...].mean(dim=list(range(1,len(wt.shape)-1)), keepdim=True) # demean
+        wf[:,1:,...] = wt[:,1:,...] # demean
         wf[:,0,...] = wt[:,0,...].mean(dim=list(range(1,len(wt.shape)-1)), keepdim=True) # flat
 
         wf = wf / wf.mean(dim=list(range(2,len(wt.shape))), keepdim=True) 
