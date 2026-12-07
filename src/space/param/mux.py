@@ -262,13 +262,13 @@ class SSRMux(SRMux):
 
         
         w = self.un_weights
-        w = w / (w.abs().mean())
+        # w = w / (w.abs().mean())
 
 
         lf = self.pool(w)
         hf = w - lf
 
-        hf = hf + (F.softshrink(hf, 0.25) - hf).detach()
+        hf = hf + (F.softshrink(hf, 0.25 * w.abs().mean()) - hf).detach()
         w = lf + hf
                
         # wt = self._svd_rotate(F.tanh(w))
