@@ -264,8 +264,6 @@ class SSRMux(SRMux):
         w = self.un_weights
         w = w / (w.abs().mean())
 
-        w = F.tanh(w / 0.1)
-
 
         lf = self.pool(w)
         hf = w - lf
@@ -274,7 +272,7 @@ class SSRMux(SRMux):
         w = lf + hf
                
         # wt = self._svd_rotate(F.tanh(w))
-        wt = w
+        wt = F.tanh(w / 0.1)
 
         # flatten one channel
         wf = torch.empty_like(wt)
