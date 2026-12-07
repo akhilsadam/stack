@@ -11,10 +11,10 @@ eval_rate: 2
 action:
   # name: adjoint
   # name: bptt
-  # name: bptt_batch
-  name: bptt_rewind
+  name: bptt_batch
+  # name: bptt_rewind
   n_batch: 32
-  batch_frames: 8
+  batch_frames: 2
 sym:
   name: linear
   app: apps.qg_apost_bkm._sym
