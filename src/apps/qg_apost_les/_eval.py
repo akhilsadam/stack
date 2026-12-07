@@ -374,7 +374,7 @@ class Evaluator(nn.Module):
                 x=self.x, y=self.y,
                 dx_func=self.dx_func, dy_func=self.dy_func,
                 lap_func=self.lap_func, invlap_func=self.invlap_func, **kwargs
-            )[:,0,:,:] / self.dt # BHW, (v-pred ~= NN x-pred * dt) rather than (v-pred cond. on dt) # or instead just rescale learning rate...
+            )[:,0,:,:] #* self.dt # BHW, (v-pred ~= NN x-pred * dt) rather than (v-pred cond. on dt) # or instead just rescale learning rate...
             pi_h = self.closed_solver.derivative.dealias(to_spectral(pi))
             return f + pi_h
 
