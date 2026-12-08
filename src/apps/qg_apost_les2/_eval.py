@@ -365,6 +365,7 @@ class Evaluator(nn.Module):
  
         # rollout true and unclosed trajectories
         with torch.no_grad():
+            self.update_target_operator(self.solver)
             target_action = self.build_action(QGAction(self.solver, self.dt, self.param.integrator))
 
             # LES
@@ -421,7 +422,7 @@ class Evaluator(nn.Module):
             'gw_mag': torch.sqrt(dqdx.pow(2) + dqdy.pow(2) + 1e-15),
         }
 
-    def update_target_operator(self, solver, closure, kwargs):
+    def update_target_operator(self, solver):
         solver.int = Integrator(self.param.integrator) # reset integrator
 
         def wrap(state):
