@@ -420,7 +420,7 @@ class Evaluator(nn.Module):
 
             pi_h = self.closed_solver.derivative.dealias(to_spectral(pi))
 
-            print('fffff;', [x.shape for x in fields.values()], pi_h.shape)
+            print('fffff;', [x.shape for x in fields.values()], pi_h.shape, f.shape)
 
             return f + pi_h
 
