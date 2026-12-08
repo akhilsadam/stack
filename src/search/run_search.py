@@ -118,8 +118,8 @@ def main():
     # the weights spell, including the spatial read-out's ``\delta_{j,i}``.
     equation = tokenizer.simplify(**cfg.get("sym", {}))
 
-    run_manager.save_artifact("weights_matmul", tokenizer.plot_weights(version="matmul"))
-    run_manager.save_artifact("weights_flow", tokenizer.plot_weights(version="flow"))
+    # run_manager.save_artifact("weights_matmul", tokenizer.plot_weights(version="matmul"))
+    # run_manager.save_artifact("weights_flow", tokenizer.plot_weights(version="flow"))
     run_manager.save_artifact("weights_projection", tokenizer.plot_weights(
         version="projection", equation_latex=equation.simplified_latex()))
 
