@@ -303,6 +303,8 @@ class Evaluator(nn.Module):
         self.base_param = self.param.copy()
         self.base_param.grid.Nx = grid_size
         self.base_param.grid.Ny = grid_size
+        self.base_param.forcing.B = self.param.forcing.B * self.LES_downsample
+        self.base_param.forcing.E = self.param.forcing.E * self.LES_downsample
 
         self.solver = QG(self.param)
     
