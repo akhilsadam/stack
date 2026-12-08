@@ -9,7 +9,7 @@ spinup_T: 50
 train_steps: 20000
 test_steps: 100
 eval_steps: 5000 
-LES_downsample: 4
+LES_downsample: 2
 eval_rate: 2
 action:
   # name: adjoint
@@ -24,7 +24,7 @@ sym:
   name: linear
   app: apps.qg_apost_bkm._sym
 
-grid: [1, 1, 128, 128]
+grid: [1, 1, 64, 64]
 
 readout: ternary
 # readout: spatial
