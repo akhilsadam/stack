@@ -257,7 +257,7 @@ class Stack(nn.Module):
             gate_temp = self.T(self.gate_temp, 0.0)
             kwargs['hardness'] = 1.0
 
-        print('FWD', stack.shape)
+        # print('FWD', stack.shape)
 
         _entropy = 0.0
         for i, op in enumerate(self.ops):

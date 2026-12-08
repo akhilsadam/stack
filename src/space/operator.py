@@ -55,7 +55,7 @@ class OpRep(nn.Module):
         ]
 
         # broadcast every term to the widest channel count
-        print('shli', [t.shape for t in items])
+        # print('shli', [t.shape for t in items])
         target = torch.broadcast_shapes(*[t.shape for t in items])
         items = [t.broadcast_to(target) for t in items]
 
@@ -97,7 +97,7 @@ class OpStack(nn.Module):
 
         # if stack.dim() == 1: # not init
         #     stack = torch.ones((stack.shape[0], *working_set.shape[:-1]), device=stack.device, dtype=stack.dtype)
-        print('ps', stack.shape)
+        # print('ps', stack.shape)
         working_set = self.working_set(stack, **kwargs)
 
         # print(working_set.shape)
@@ -110,7 +110,7 @@ class OpStack(nn.Module):
         return torch.sum(p * torch.tensor(self.arity, device = p.device), dim=-1)
 
     def stack(self, working_set, memory):
-        print('stack:', memory.shape, working_set.shape)
+        # print('stack:', memory.shape, working_set.shape)
         if memory.shape[1] != working_set.shape[0]:
             reps = [1,] * len(memory.shape)
             reps[1] = working_set.shape[0] // memory.shape[1]
