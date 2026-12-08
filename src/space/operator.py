@@ -55,6 +55,7 @@ class OpRep(nn.Module):
         ]
 
         # broadcast every term to the widest channel count
+        print('shli', [t.shape for t in items])
         target = torch.broadcast_shapes(*[t.shape for t in items])
         items = [t.broadcast_to(target) for t in items]
 
