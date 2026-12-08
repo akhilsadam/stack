@@ -260,8 +260,8 @@ class Evaluator(nn.Module):
             "grid": {
                 "Nx": grid_size * self.LES_downsample,
                 "Ny": grid_size * self.LES_downsample,
-                "Lx": 6.283185307179586,
-                "Ly": 6.283185307179586,
+                "Lx": 4 * torch.pi,
+                "Ly": 4 * torch.pi,
                 "precision": "float32",
                 "device": str(self.device), # todo make device stateless instead of passing it around
             },
