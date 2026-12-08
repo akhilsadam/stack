@@ -183,17 +183,17 @@ def build_vocab(**_kwargs) -> Vocab:
         # ("lω", 0, lambda stack, **kwargs: kwargs.get("lap_func", lambda z: z)(kwargs.get("q", 0.0))),
         # (r"\omega", 0, lambda stack, **kwargs: kwargs.get("q", 0.0)),
         # (r"\psi", 0, lambda stack, **kwargs: kwargs.get("psi", 0.0)),
-        ("u", 0, lambda stack, **kwargs: kwargs.get("u", 0.0)),
-        ("v", 0, lambda stack, **kwargs: kwargs.get("v", 0.0)),
+        # ("u", 0, lambda stack, **kwargs: kwargs.get("u", 0.0)),
+        # ("v", 0, lambda stack, **kwargs: kwargs.get("v", 0.0)),
         # ("x", 0, lambda stack, **kwargs: kwargs.get("x", 0.0)),
         # ("y", 0, lambda stack, **kwargs: kwargs.get("y", 0.0)),
         # (r"\overline{u}_{0}", 0, lambda stack, **kwargs: kwargs.get("u", 0.0)),
         # (r"\overline{u}_{1}", 0, lambda stack, **kwargs: kwargs.get("v", 0.0)),
 
-        # (r"\delta_{x_{0}} \frac{\partial \overline{u}_{0}}{\partial x_{0}}", 0, lambda stack, **kwargs: kwargs.get("dudx", 0.0)),
-        # (r"\delta_{x_{1}} \frac{\partial \overline{u}_{0}}{\partial x_{1}}", 0, lambda stack, **kwargs: kwargs.get("dudy", 0.0)),
-        # (r"\delta_{x_{1}} \frac{\partial \overline{u}_{1}}{\partial x_{1}}", 0, lambda stack, **kwargs: kwargs.get("dvdy", 0.0)),
-        # (r"\delta_{x_{0}} \frac{\partial \overline{u}_{1}}{\partial x_{0}}", 0, lambda stack, **kwargs: kwargs.get("dvdx", 0.0)),
+        (r"\delta_{x_{0}} \frac{\partial \overline{u}_{0}}{\partial x_{0}}", 0, lambda stack, **kwargs: kwargs.get("dudx", 0.0)),
+        (r"\delta_{x_{1}} \frac{\partial \overline{u}_{0}}{\partial x_{1}}", 0, lambda stack, **kwargs: kwargs.get("dudy", 0.0)),
+        (r"\delta_{x_{1}} \frac{\partial \overline{u}_{1}}{\partial x_{1}}", 0, lambda stack, **kwargs: kwargs.get("dvdy", 0.0)),
+        (r"\delta_{x_{0}} \frac{\partial \overline{u}_{1}}{\partial x_{0}}", 0, lambda stack, **kwargs: kwargs.get("dvdx", 0.0)),
         (r"\delta | \nabla \overline{\omega} |", 0, lambda stack, **kwargs: kwargs.get("gw_mag", 0.0)),
 
 
@@ -301,6 +301,7 @@ class Evaluator(nn.Module):
 
 
         self.base_param = self.param.copy()
+        self.base_param.pde.rpn = self.base_pde
         self.base_param.grid.Nx = grid_size
         self.base_param.grid.Ny = grid_size
         # self.base_param.forcing.B = self.param.forcing.B * self.LES_downsample
@@ -411,14 +412,41 @@ class Evaluator(nn.Module):
         dqdy = self.dy_scale * to_physical(self.closed_solver.derivative.dy * state.qh)[:,None,...]
         return {
             'q': q, 'psi': psi, 'u': u, 'v': v,
-            # 'dudx': self.dx_scale * to_physical(self.closed_solver.derivative.dx * state.uh)[:,None,...],
-            # 'dudy': self.dy_scale * to_physical(self.closed_solver.derivative.dy * state.uh)[:,None,...],
-            # 'dvdx': self.dx_scale * to_physical(self.closed_solver.derivative.dx * state.vh)[:,None,...],
-            # 'dvdy': self.dy_scale * to_physical(self.closed_solver.derivative.dy * state.vh)[:,None,...],
+            'dudx': self.dx_scale * to_physical(self.closed_solver.derivative.dx * state.uh)[:,None,...],
+            'dudy': self.dy_scale * to_physical(self.closed_solver.derivative.dy * state.uh)[:,None,...],
+            'dvdx': self.dx_scale * to_physical(self.closed_solver.derivative.dx * state.vh)[:,None,...],
+            'dvdy': self.dy_scale * to_physical(self.closed_solver.derivative.dy * state.vh)[:,None,...],
             'dqdx': dqdx,
             'dqdy': dqdy,
             'gw_mag': torch.sqrt(dqdx.pow(2) + dqdy.pow(2) + 1e-15),
         }
+
+    def update_target_operator(self, solver, closure, kwargs):
+        solver.int = Integrator(self.param.integrator) # reset integrator
+
+        def wrap(state):
+            f = self.cache_explicit_opt.source(state)
+            fields = self.get_fields(state)
+            
+            # Mixed NGM2 + Leith tensor diffusivity (0.5 weight each; negated for pi = -div(dx, dy))
+            oxx = -0.05 * (-fields['dudx'] + fields['gw_mag'])
+            oyx =  0.05 * fields['dudy']
+            oxy =  0.05 * fields['dvdx']
+            oyy = -0.05 * (-fields['dvdy'] + fields['gw_mag'])
+
+            # Diffusive closure (4x4):
+            dx = oxx * fields['dqdx'] + oyx * fields['dqdy']
+            dy = oxy * fields['dqdx'] + oyy * fields['dqdy']
+            pi = - (self.dx_func(dx) + self.dy_func(dy))[:,0]
+
+            pi_h = solver.derivative.dealias(to_spectral(pi))
+
+            # print('fffff;', [x.shape for x in fields.values()], pi_h.shape, f.shape)
+            assert pi_h.shape == f.shape
+
+            return f + pi_h
+
+        solver.operator.source = wrap
 
     def update_operator(self, solver, closure, kwargs):
         self.closed_solver.int = Integrator(self.param.integrator) # reset integrator
@@ -434,6 +462,7 @@ class Evaluator(nn.Module):
             )
             # [:,0,:,:] #* self.dt # BHW, (v-pred ~= NN x-pred * dt) rather than (v-pred cond. on dt) # or instead just rescale learning rate...
             # pi_h = self.closed_solver.derivative.dealias(to_spectral(pi))
+            outs = to_physical(self.closed_solver.derivative.dealias(to_spectral(outs)))
 
             # Diffusive closure (4x4):
             dx = outs[:,0,...] * fields['dqdx'][:,0] + outs[:,1,...] * fields['dqdy'][:,0]

@@ -1,5 +1,5 @@
-base_PDE: q psi jacobian neg
-PDE: q lap 0.005 *
+base_PDE: q psi jacobian neg q lap 0.005 * + 
+PDE:
 init: <unk>
 dt: 0.001
 _out_scale: 0.001
@@ -9,7 +9,8 @@ spinup_T: 50
 train_steps: 20000
 test_steps: 100
 eval_steps: 5000 
-LES_downsample: 2
+LES_downsample: 1
+# no downsample for this case
 eval_rate: 2
 action:
   # name: adjoint
@@ -33,7 +34,7 @@ readout: ternary
 # readout: nn
 
 seed: 86
-seq_len: 3
+seq_len: 2
 chan: 5
 chan_out: 4
 lr: 0.03
