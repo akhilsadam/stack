@@ -4,12 +4,11 @@ init: <unk>
 dt: 0.001
 _out_scale: 0.001
 spinup_dt: 0.001
-spinup_T: 1
-# spinup_T: 50
-train_steps: 2000
+# spinup_T: 1
+spinup_T: 50
+train_steps: 20000
 test_steps: 100
-eval_steps: 500 
-#0
+eval_steps: 5000 
 LES_downsample: 4
 eval_rate: 2
 action:
