@@ -61,7 +61,8 @@ class Mux:
     @property
     def weight_shape(self):
         """``(C_out, C_in, n_terms)`` (``+ *spatial`` for a spatial mux)."""
-        base = (self.chan, self.chan, self.n)
+        chan_out = 1 if self._mux_type == 'act' else self.chan
+        base = (chan_out, self.chan, self.n)
         if self.SPATIAL:
             return (*base, *self.spatial_shape)
         return base

@@ -158,11 +158,11 @@ def build_vocab(**_kwargs) -> Vocab:
     token_specs = [
 
         
-        (r"\times\,\chi", 0, lambda stack, **kwargs: stack[-1] * kwargs.get("chi", 0.0)),
-        (r"\omega", 0, lambda stack, **kwargs: kwargs.get("q", 0.0)),
+        (r"\chi\,\times", 0, lambda stack, **kwargs: stack[-1] * kwargs.get("chi", 0.0)),
+        (r"\omega\,\times", 0, lambda stack, **kwargs: stack[-1] * kwargs.get("q", 0.0)),
         # (r"\psi", 0, lambda stack, **kwargs: kwargs.get("psi", 0.0)),
-        ("u", 0, lambda stack, **kwargs: kwargs.get("u", 0.0)),
-        ("v", 0, lambda stack, **kwargs: kwargs.get("v", 0.0)),
+        (r"u\,\times", 0, lambda stack, **kwargs: stack[-1] * kwargs.get("u", 0.0)),
+        (r"v\,\times", 0, lambda stack, **kwargs: stack[-1] * kwargs.get("v", 0.0)),
         # ("x", 0, lambda stack, **kwargs: kwargs.get("x", 0.0)),
         # ("y", 0, lambda stack, **kwargs: kwargs.get("y", 0.0)),
         (r"\delta_{x} dx", 1, lambda stack, **kwargs: kwargs.get("dx_func", lambda z: z)(stack[-1])),
@@ -272,7 +272,7 @@ class Evaluator(nn.Module):
 
 
         self.base_param = self.param.copy()
-        self.base_param.pde.rpn = self.base_pde
+        # self.base_param.pde.rpn = self.base_pde
         self.base_param.pde.penalty = 0.0
         self.base_param.mask = None
 

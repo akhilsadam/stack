@@ -64,7 +64,10 @@ class OpRep(nn.Module):
         working_set = torch.stack(items, dim=-1)
 
         # pad channels up to `chan` so one contraction covers every term
-        if self._mux_type == "chan":
+        if self._mux_type == "act":
+            if working_set.shape[1] == 1:
+                working_set = working_set.expand(-1, self.chan, *([-1] * (working_set.dim() - 2)))
+        elif self._mux_type == "chan":
             chan = self.chan
             have = working_set.shape[1]
             if have < chan:
@@ -101,8 +104,9 @@ class OpMux:
         L = self._labels(nlead, taken="tko")
         S = self._labels(nsp, taken="tko" + L)
         W = "ok" + (S if p.dim() > 3 else "")
+        p = p.flatten(1, 2) if p.dim() > 3 else p.reshape(p.shape[0], -1)
         out = out.movedim(-1, 1).flatten(1, 2)
-        return torch.einsum(f"{W},{L}k{S}->{L}o{S}", p.reshape(self.chan, -1), out)
+        return torch.einsum(f"{W},{L}k{S}->{L}o{S}", p, out)
 
     def _mix(self, p, out):
         return getattr(self, f"_{self._mux_type}_mix")(p, out)
@@ -116,7 +120,7 @@ class OpMux:
 
 class OpStack(nn.Module):
     def __init__(self, **kwargs):
-        self.affine = MuxAffine(chan=self.chan)
+        self.affine = MuxAffine(chan=1 if self._mux_type == 'act' else self.chan)
 
         self.noise = nn.Parameter(torch.randn(self.shape))
 

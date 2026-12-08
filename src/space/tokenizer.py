@@ -116,7 +116,7 @@ class Vocab:
         chan = kwargs.get('chan', None)
         self.mux_type = kwargs.get('_mux_type', 'chan')
         if self.mux_type == 'act':
-            assert chan is None or chan == len(self.tokens), f"{chan}, {len(self.tokens)}"
+            # assert chan is None or chan == len(self.tokens), f"{chan}, {len(self.tokens)}"
             chan = len(self.tokens)
 
         self.had_channels = len(grid) >= 3
@@ -195,9 +195,9 @@ class Stack(nn.Module):
         # `chan` is the hidden width: the stack carries that many channels and
         # the ops mix their terms through a matrix instead of a linear
         # combination. 
-        self.chan = tuple(self.vocab.shape)[1]
+        self.chan = 1 if self.vocab.mux_type == 'act' else tuple(self.vocab.shape)[1]
         self.chan_out = kwargs.get('chan_out', 1)
-        self.grid = tuple(self.vocab.shape)
+        self.grid = (self.vocab.shape[0], self.chan, *self.vocab.shape[2:])
 
         # self.stack = self.init_stack
         self.register_buffer('stack', torch.ones((self.capacity, *self.grid)))
@@ -388,8 +388,7 @@ class Stack(nn.Module):
         """
         ops = [op.weight_tensor().cpu() for op in self.ops]
         if self.vocab.mux_type == 'act':
-            ops = [w.movedim(2, 1).reshape(self.chan, self.chan, self.chan, *w.shape[3:]).transpose(1, 2)
-                   for w in ops]
+            ops = [w[0].mean(0, keepdim=True)[None] for w in ops]
         scales, offsets = [], []
         for op in self.ops:
             aff = getattr(op, "affine", None)
