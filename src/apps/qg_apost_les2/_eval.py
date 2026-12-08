@@ -333,17 +333,18 @@ class Evaluator(nn.Module):
 
         print(self.d2_scale)
 
-         # --- Initial state vorticity ---
+        self.dx_func = lambda z: self.dx_scale * to_physical(self.base_solver.derivative.dx * (to_spectral(z)))
+        self.dy_func = lambda z: self.dy_scale * to_physical(self.base_solver.derivative.dy * (to_spectral(z)))
+        self.lap_func = lambda z: self.d2_scale * to_physical(self.base_solver.derivative.laplacian * (to_spectral(z)))
+        self.invlap_func = lambda z: to_physical(self.base_solver.derivative.inv_laplacian * (to_spectral(z)))
+
+        # --- Initial state vorticity ---
         self.random_state()
         self.register_buffer("q", self.q_phys.detach().clone())
 
         # self.dx_func = lambda z: to_physical(self.closed_solver.derivative.dx * (to_spectral(z)))
         # self.dy_func = lambda z: to_physical(self.closed_solver.derivative.dy * (to_spectral(z)))
         # self.lap_func = lambda z: to_physical(self.closed_solver.derivative.laplacian * (to_spectral(z)))
-        self.dx_func = lambda z: self.dx_scale * to_physical(self.closed_solver.derivative.dx * (to_spectral(z)))
-        self.dy_func = lambda z: self.dy_scale * to_physical(self.closed_solver.derivative.dy * (to_spectral(z)))
-        self.lap_func = lambda z: self.d2_scale * to_physical(self.closed_solver.derivative.laplacian * (to_spectral(z)))
-        self.invlap_func = lambda z: to_physical(self.closed_solver.derivative.inv_laplacian * (to_spectral(z)))
 
     def random_state(self):
         """generate random vorticity data"""
