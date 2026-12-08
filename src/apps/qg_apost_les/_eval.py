@@ -168,14 +168,12 @@ def down_spectral(q: torch.Tensor, ny_c: int, nx_c: int, dealias_fn=None) -> tor
 
     qh_pos = qh[..., :ky_pos, :kx_end]
     qh_neg = qh[..., ky_neg_start:, :kx_end]
-    qh_c = torch.cat([qh_pos, qh_neg], dim=-2)
+    qh_c = torch.cat([qh_pos, qh_neg], dim=-2) * (ny_c * nx_c) / (ny_f * nx_f)
 
     if dealias_fn is not None:
         qh_c = dealias_fn(qh_c)
 
-    # Preserve physical amplitude across grid resolution change
-    scale = 1.0 #(ny_c * nx_c) / (ny_f * nx_f)
-    return fft.irfft2(qh_c, s=(ny_c, nx_c)) * scale
+    return fft.irfft2(qh_c, s=(ny_c, nx_c)) 
 
 def build_vocab(**_kwargs) -> Vocab:
     """Vocabulary of QG tokens understood by both the embedder and ``qg``."""
