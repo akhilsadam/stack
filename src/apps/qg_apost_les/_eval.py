@@ -247,7 +247,7 @@ class Evaluator(nn.Module):
             "integrator": {"lms": "AB2", "ex": "Euler", "imex": "CN2", "split_bc": False},
             "pde": {
                 "mu": 0.0, "nu": 1.025e-04, "B": 0.0, "nv": 1.0,
-                "penalty": 2.0, "friction": None, "rossby_radius": None,
+                "penalty": 0.0, "friction": None, "rossby_radius": None,
                 "closure_function": None, "closure": 0.0, "width": None,
                 "rpn": self.target_pde, "dealias_linear": True,
             },
