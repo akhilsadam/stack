@@ -351,9 +351,8 @@ class Evaluator(nn.Module):
         q_phys = 4 * torch.rand(self.batch, self.param.grid.Ny, self.param.grid.Nx, device=self.device) - 2
         # keep the channel axis: the stack reads and writes (B, C, H, W), and
         # the plot's [0, 0] indexes batch and channel to reach the (H, W) field
-        q_phys = self.solver.nn_step(q_phys, n_steps=int(self.spinup_T / self.spinup_dt), dt=self.spinup_dt) # BTCHW
-        self.norm = torch.linalg.norm(q_phys[:, -1])
-        _q_phys = q_phys[:, -1]
+        # q_phys = self.solver.nn_step(q_phys, n_steps=int(self.spinup_T / self.spinup_dt), dt=self.spinup_dt) # BTCHW
+        
         
         # get cloned caches & states
         self.base_solver = QG(self.base_param)
@@ -371,6 +370,11 @@ class Evaluator(nn.Module):
             def down(q):
                 return down_spectral(q, self.base_param.grid.Ny, self.base_param.grid.Nx, dealias_fn=self.base_solver.derivative.dealias)
 
+            q_phys = target_action.rollout(q_phys, int(self.spinup_T / self.spinup_dt))
+            _q_phys = q_phys[:, -1]
+            self.norm = torch.linalg.norm(_q_phys)
+            
+            
             q_target = target_action.rollout(_q_phys, self.train_steps + self.eval_steps, postprocess=down)
             print(q_target.shape)
 
