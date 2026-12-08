@@ -172,7 +172,7 @@ def build_vocab(**_kwargs) -> Vocab:
         (r"\delta_{x_{1}} \frac{\partial \overline{u}_{0}}{\partial x_{1}}", 0, lambda stack, **kwargs: kwargs.get("dudy", 0.0)),
         (r"\delta_{x_{1}} \frac{\partial \overline{u}_{1}}{\partial x_{1}}", 0, lambda stack, **kwargs: kwargs.get("dvdy", 0.0)),
         (r"\delta_{x_{0}} \frac{\partial \overline{u}_{1}}{\partial x_{0}}", 0, lambda stack, **kwargs: kwargs.get("dvdx", 0.0)),
-        (r"\delta \lvert \nabla \overline{\omega} \rvert", 0, lambda stack, **kwargs: kwargs.get("gw_mag", 0.0)),
+        (r"\delta | \nabla \overline{\omega} |", 0, lambda stack, **kwargs: kwargs.get("gw_mag", 0.0)),
 
 
         (r"\delta_{x} dx", 1, lambda stack, **kwargs: kwargs.get("dx_func", lambda z: z)(stack[-1])),
