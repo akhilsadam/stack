@@ -306,8 +306,6 @@ class Evaluator(nn.Module):
         self.base_param.grid.Ny = grid_size
         # self.base_param.forcing.B = self.param.forcing.B * self.LES_downsample
         # self.base_param.forcing.E = self.param.forcing.E * self.LES_downsample
-
-        self.solver = QG(self.param)
     
         self.action_config = kwargs.get('action', {})
         self.action_generator = torch.Generator().manual_seed(seed)
@@ -356,6 +354,7 @@ class Evaluator(nn.Module):
         
         
         # get cloned caches & states
+        self.solver = QG(self.param)
         self.base_solver = QG(self.base_param)
         self.closed_solver = QG(self.base_param)
 
@@ -365,8 +364,8 @@ class Evaluator(nn.Module):
  
         # rollout true and unclosed trajectories
         with torch.no_grad():
-            self.update_target_operator(self.solver)
             target_action = self.build_action(QGAction(self.solver, self.dt, self.param.integrator))
+            self.update_target_operator(self.solver)
 
             # LES
             def down(q):
