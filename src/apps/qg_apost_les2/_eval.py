@@ -422,7 +422,7 @@ class Evaluator(nn.Module):
         }
 
     def update_target_operator(self, solver):
-        solver.int = Integrator(self.param.integrator) # reset integrator
+        self.solver.int = Integrator(self.param.integrator) # reset integrator
 
         def wrap(state):
             f = self.cache_explicit_opt.source(state)
@@ -439,14 +439,14 @@ class Evaluator(nn.Module):
             dy = oxy * fields['dqdx'] + oyy * fields['dqdy']
             pi = - (self.dx_func(dx) + self.dy_func(dy))[:,0]
 
-            pi_h = solver.derivative.dealias(to_spectral(pi))
+            pi_h = self.solver.derivative.dealias(to_spectral(pi))
 
             # print('fffff;', [x.shape for x in fields.values()], pi_h.shape, f.shape)
             assert pi_h.shape == f.shape
 
             return f + pi_h
 
-        solver.operator.source = wrap
+        self.solver.operator.source = wrap
 
     def update_operator(self, solver, closure, kwargs):
         self.closed_solver.int = Integrator(self.param.integrator) # reset integrator
