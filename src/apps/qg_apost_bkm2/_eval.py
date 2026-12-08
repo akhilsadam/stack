@@ -176,7 +176,7 @@ def build_vocab(**_kwargs) -> Vocab:
         # ("cube", 1, lambda stack, **kwargs: norm(stack[-1], lambda y: y ** 3)),
         # ("+", 2, lambda stack, **kwargs: stack[-1] + stack[-2]),
         # ("-", 2, lambda stack, **kwargs: stack[-1] - stack[-2]),
-        # ("*", 2, lambda stack, **kwargs: stack[-1] * stack[-2]),
+        ("*", 2, lambda stack, **kwargs: stack[-1] * stack[-2]),
         # ("jacobian", 2, lambda stack, **kwargs: kwargs.get("jac_func", lambda a, b: a * b)(stack[-1], stack[-2])),
         # ("neg", 1, lambda stack, **kwargs: -stack[-1]),
     ]

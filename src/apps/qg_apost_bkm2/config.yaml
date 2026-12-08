@@ -30,7 +30,7 @@ readout: ternary
 # readout: nn
 
 seed: 86
-seq_len: 2
+seq_len: 4
 chan: 4
 chan_out: 1
 lr: 0.25
