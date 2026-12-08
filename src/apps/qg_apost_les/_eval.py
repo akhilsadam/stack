@@ -276,7 +276,7 @@ class Evaluator(nn.Module):
                 "rpn": self.target_pde, "dealias_linear": True,
             },
             "ic": {
-                "function": "randn", "energy": 0.01,
+                "function": "randn", "energy": 0.1,
                 "wavenumbers": [10.0, 32.0], "seed": seed, "n_batch": self.batch
             },
             "bc": {
@@ -285,17 +285,17 @@ class Evaluator(nn.Module):
             },
             "flow": None,
             "forcing": None,
-            "forcing": {
-                "function": "unscaled_cosine",
-                "A": -0.1,
-                "B": 1,
-                "C": 0,
-                "D": 0.1,
-                "E": 1,
-                "F": 0,
-                "G": 0,
-                "H": 0,
-            }, 
+            # "forcing": {
+            #     "function": "unscaled_cosine",
+            #     "A": -0.1,
+            #     "B": 1,
+            #     "C": 0,
+            #     "D": 0.1,
+            #     "E": 1,
+            #     "F": 0,
+            #     "G": 0,
+            #     "H": 0,
+            # }, 
             "mask": None,    
 
             "fps": 20, "profile": False
