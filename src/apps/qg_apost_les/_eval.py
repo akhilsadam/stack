@@ -437,12 +437,12 @@ class Evaluator(nn.Module):
             steps = (steps or self.eval_steps)
             if limit:
                 steps = min(steps, 100)
-            print("eval", self._eval_q.shape)
+            # print("eval", self._eval_q.shape)
             return self.closed_action.sample(self.closed_action.rollout(self._eval_q, steps))
 
     def loss(self, closure, **kwargs):
         self.update_operator(self.closed_solver, closure, kwargs)
-        print("klz", self.q_phys.shape, self._train_target.shape)
+        # print("klz", self.q_phys.shape, self._train_target.shape)
 
         return self.closed_action(self.q_phys.detach(), self._train_target)
 
