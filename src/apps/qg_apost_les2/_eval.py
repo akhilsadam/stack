@@ -425,7 +425,7 @@ class Evaluator(nn.Module):
         self.solver.int = Integrator(self.param.integrator) # reset integrator
 
         def wrap(state):
-            f = self.cache_explicit_opt.source(state)
+            f = self.base_solver.operator.source(state)
             fields = self.get_fields(state)
             
             # Mixed NGM2 + Leith tensor diffusivity (0.5 weight each; negated for pi = -div(dx, dy))
