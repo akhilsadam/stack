@@ -38,7 +38,7 @@ seq_len: 2
 chan: 5
 chan_out: 4
 lr: 0.03
-_iter: 2000
+_iter: 400
 
 ## max seq len 12
 # PDE: q psi jacobian neg q lap 0.01 x * * +
