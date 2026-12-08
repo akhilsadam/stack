@@ -422,7 +422,7 @@ class Evaluator(nn.Module):
 
             print('fffff;', [x.shape for x in fields.values()], pi_h.shape)
 
-            return f # + pi_h
+            return f + pi_h
 
         solver.operator.source = wrap
 
