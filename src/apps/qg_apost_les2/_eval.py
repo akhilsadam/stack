@@ -326,16 +326,16 @@ class Evaluator(nn.Module):
         self.register_buffer("x", x[None,None,...].expand(self.batch, -1, -1, -1))
         self.register_buffer("y", y[None,None,...].expand(self.batch, -1, -1, -1))
 
-        # --- Initial state vorticity ---
-        self.random_state()
-        self.register_buffer("q", self.q_phys.detach().clone())
-
         # --- Precompute operators ---
         self.dx_scale = self.base_param.grid.Lx / self.base_param.grid.Nx
         self.dy_scale = self.base_param.grid.Ly / self.base_param.grid.Ny
         self.d2_scale = self.dx_scale**2 + self.dy_scale**2
 
         print(self.d2_scale)
+
+         # --- Initial state vorticity ---
+        self.random_state()
+        self.register_buffer("q", self.q_phys.detach().clone())
 
         # self.dx_func = lambda z: to_physical(self.closed_solver.derivative.dx * (to_spectral(z)))
         # self.dy_func = lambda z: to_physical(self.closed_solver.derivative.dy * (to_spectral(z)))
@@ -408,14 +408,14 @@ class Evaluator(nn.Module):
         psi = to_physical(state.ph)[:,None,...]
         u = to_physical(state.uh)[:,None,...]
         v = to_physical(state.vh)[:,None,...]
-        dqdx = self.dx_scale * to_physical(self.closed_solver.derivative.dx * state.qh)[:,None,...]
-        dqdy = self.dy_scale * to_physical(self.closed_solver.derivative.dy * state.qh)[:,None,...]
+        dqdx = self.dx_scale * to_physical(self.base_solver.derivative.dx * state.qh)[:,None,...]
+        dqdy = self.dy_scale * to_physical(self.base_solver.derivative.dy * state.qh)[:,None,...]
         return {
             'q': q, 'psi': psi, 'u': u, 'v': v,
-            'dudx': self.dx_scale * to_physical(self.closed_solver.derivative.dx * state.uh)[:,None,...],
-            'dudy': self.dy_scale * to_physical(self.closed_solver.derivative.dy * state.uh)[:,None,...],
-            'dvdx': self.dx_scale * to_physical(self.closed_solver.derivative.dx * state.vh)[:,None,...],
-            'dvdy': self.dy_scale * to_physical(self.closed_solver.derivative.dy * state.vh)[:,None,...],
+            'dudx': self.dx_scale * to_physical(self.base_solver.derivative.dx * state.uh)[:,None,...],
+            'dudy': self.dy_scale * to_physical(self.base_solver.derivative.dy * state.uh)[:,None,...],
+            'dvdx': self.dx_scale * to_physical(self.base_solver.derivative.dx * state.vh)[:,None,...],
+            'dvdy': self.dy_scale * to_physical(self.base_solver.derivative.dy * state.vh)[:,None,...],
             'dqdx': dqdx,
             'dqdy': dqdy,
             'gw_mag': torch.sqrt(dqdx.pow(2) + dqdy.pow(2) + 1e-15),
