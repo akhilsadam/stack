@@ -414,13 +414,13 @@ class Evaluator(nn.Module):
             # pi_h = self.closed_solver.derivative.dealias(to_spectral(pi))
 
             # Diffusive closure (4x4):
-            dx = outs[:,0,...] * fields['dqdx'] + outs[:,1,...] * fields['dqdy']
-            dy = outs[:,2,...] * fields['dqdx'] + outs[:,3,...] * fields['dqdy']
+            dx = outs[:,0:1,...] * fields['dqdx'] + outs[:,1:2,...] * fields['dqdy']
+            dy = outs[:,2:3,...] * fields['dqdx'] + outs[:,3:4,...] * fields['dqdy']
             pi = - (self.dx_func(dx) + self.dy_func(dy))
 
             pi_h = self.closed_solver.derivative.dealias(to_spectral(pi))
 
-            print('fffff;', [x.shape for x in fields.values()])
+            print('fffff;', [x.shape for x in fields.values()], pi_h.shape)
 
             return f # + pi_h
 
