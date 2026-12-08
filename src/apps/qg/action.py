@@ -26,7 +26,7 @@ class QGAction:
                        solver.derivative, flow=solver.flow)
         print('\n',state.qh.shape)
         solver.step(state)
-        out = state._out()
+        out = q[:, 0] #state._out()
         print('\nadv', q.shape, out.shape)
         return out[:, None] if channels else out
 
