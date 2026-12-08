@@ -33,10 +33,10 @@ readout: ternary
 # readout: nn
 
 seed: 86
-seq_len: 3
+seq_len: 1
 chan: 5
 chan_out: 4
-lr: 0.25
+lr: 3e-4
 _iter: 2000
 
 ## max seq len 12
