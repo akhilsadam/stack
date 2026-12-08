@@ -158,9 +158,9 @@ def build_vocab(**_kwargs) -> Vocab:
     token_specs = [
 
         
-        (r"\chi", 0, lambda stack, **kwargs: kwargs.get("chi", 0.0)),
+        (r"\times\,\chi", 0, lambda stack, **kwargs: stack[-1] * kwargs.get("chi", 0.0)),
         (r"\omega", 0, lambda stack, **kwargs: kwargs.get("q", 0.0)),
-        (r"\psi", 0, lambda stack, **kwargs: kwargs.get("psi", 0.0)),
+        # (r"\psi", 0, lambda stack, **kwargs: kwargs.get("psi", 0.0)),
         ("u", 0, lambda stack, **kwargs: kwargs.get("u", 0.0)),
         ("v", 0, lambda stack, **kwargs: kwargs.get("v", 0.0)),
         # ("x", 0, lambda stack, **kwargs: kwargs.get("x", 0.0)),
@@ -176,7 +176,7 @@ def build_vocab(**_kwargs) -> Vocab:
         # ("cube", 1, lambda stack, **kwargs: norm(stack[-1], lambda y: y ** 3)),
         # ("+", 2, lambda stack, **kwargs: stack[-1] + stack[-2]),
         # ("-", 2, lambda stack, **kwargs: stack[-1] - stack[-2]),
-        ("*", 2, lambda stack, **kwargs: stack[-1] * stack[-2]),
+        # ("*", 2, lambda stack, **kwargs: stack[-1] * stack[-2]),
         # ("jacobian", 2, lambda stack, **kwargs: kwargs.get("jac_func", lambda a, b: a * b)(stack[-1], stack[-2])),
         # ("neg", 1, lambda stack, **kwargs: -stack[-1]),
     ]
