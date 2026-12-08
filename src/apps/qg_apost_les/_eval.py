@@ -385,14 +385,14 @@ class Evaluator(nn.Module):
         psi = to_physical(state.ph)[:,None,...]
         u = to_physical(state.uh)[:,None,...]
         v = to_physical(state.vh)[:,None,...]
-        dqdx = self.dx_func(q)
-        dqdy = self.dy_func(q)
+        dqdx = dx_scale * to_physical(self.closed_solver.derivative.dx * state.qh)[:,None,...]
+        dqdy = dy_scale * to_physical(self.closed_solver.derivative.dy * state.qh)[:,None,...]
         return {
             'q': q, 'psi': psi, 'u': u, 'v': v,
-            'dudx': self.dx_func(u),
-            'dudy': self.dy_func(u),
-            'dvdx': self.dx_func(v),
-            'dvdy': self.dy_func(v),
+            'dudx': dx_scale * to_physical(self.closed_solver.derivative.dx * state.uh)[:,None,...],
+            'dudy': dy_scale * to_physical(self.closed_solver.derivative.dy * state.uh)[:,None,...],
+            'dvdx': dx_scale * to_physical(self.closed_solver.derivative.dx * state.vh)[:,None,...],
+            'dvdy': dy_scale * to_physical(self.closed_solver.derivative.dy * state.vh)[:,None,...],
             'dqdx': dqdx,
             'dqdy': dqdy,
             'gw_mag': torch.sqrt(dqdx.pow(2) + dqdy.pow(2) + 1e-15),
