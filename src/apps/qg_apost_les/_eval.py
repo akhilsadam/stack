@@ -356,7 +356,7 @@ class Evaluator(nn.Module):
             q_target = target_action.rollout(_q_phys, self.train_steps + self.eval_steps, postprocess=down)
             print(q_target.shape)
 
-            self.q_phys = down(_q_phys)
+            self.q_phys = down(_q_phys)[:,0] # no channel, BHW
     
 
             self._train_target = target_action.sample(q_target[:, :self.train_steps+1])
@@ -434,7 +434,7 @@ class Evaluator(nn.Module):
             steps = (steps or self.eval_steps)
             if limit:
                 steps = min(steps, 100)
-            # print("eval", self._eval_q.shape)
+            print("eval", self._eval_q.shape)
             return self.closed_action.sample(self.closed_action.rollout(self._eval_q, steps))
 
     def loss(self, closure, **kwargs):
