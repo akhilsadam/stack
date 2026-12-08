@@ -387,6 +387,7 @@ class Evaluator(nn.Module):
         v = to_physical(state.vh)[:,None,...]
         dqdx = self.dx_func(q)
         dqdy = self.dy_func(q)
+        print('Ushape', u.shape, dqdx.shape, self.dx_func(u).shape)
         return {
             'q': q, 'psi': psi, 'u': u, 'v': v,
             'dudx': self.dx_func(u),
