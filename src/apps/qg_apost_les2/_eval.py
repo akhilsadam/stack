@@ -183,17 +183,17 @@ def build_vocab(**_kwargs) -> Vocab:
         # ("lω", 0, lambda stack, **kwargs: kwargs.get("lap_func", lambda z: z)(kwargs.get("q", 0.0))),
         # (r"\omega", 0, lambda stack, **kwargs: kwargs.get("q", 0.0)),
         # (r"\psi", 0, lambda stack, **kwargs: kwargs.get("psi", 0.0)),
-        # ("u", 0, lambda stack, **kwargs: kwargs.get("u", 0.0)),
-        # ("v", 0, lambda stack, **kwargs: kwargs.get("v", 0.0)),
+        ("u", 0, lambda stack, **kwargs: kwargs.get("u", 0.0)),
+        ("v", 0, lambda stack, **kwargs: kwargs.get("v", 0.0)),
         # ("x", 0, lambda stack, **kwargs: kwargs.get("x", 0.0)),
         # ("y", 0, lambda stack, **kwargs: kwargs.get("y", 0.0)),
         # (r"\overline{u}_{0}", 0, lambda stack, **kwargs: kwargs.get("u", 0.0)),
         # (r"\overline{u}_{1}", 0, lambda stack, **kwargs: kwargs.get("v", 0.0)),
 
-        (r"\delta_{x_{0}} \frac{\partial \overline{u}_{0}}{\partial x_{0}}", 0, lambda stack, **kwargs: kwargs.get("dudx", 0.0)),
-        (r"\delta_{x_{1}} \frac{\partial \overline{u}_{0}}{\partial x_{1}}", 0, lambda stack, **kwargs: kwargs.get("dudy", 0.0)),
-        (r"\delta_{x_{1}} \frac{\partial \overline{u}_{1}}{\partial x_{1}}", 0, lambda stack, **kwargs: kwargs.get("dvdy", 0.0)),
-        (r"\delta_{x_{0}} \frac{\partial \overline{u}_{1}}{\partial x_{0}}", 0, lambda stack, **kwargs: kwargs.get("dvdx", 0.0)),
+        # (r"\delta_{x_{0}} \frac{\partial \overline{u}_{0}}{\partial x_{0}}", 0, lambda stack, **kwargs: kwargs.get("dudx", 0.0)),
+        # (r"\delta_{x_{1}} \frac{\partial \overline{u}_{0}}{\partial x_{1}}", 0, lambda stack, **kwargs: kwargs.get("dudy", 0.0)),
+        # (r"\delta_{x_{1}} \frac{\partial \overline{u}_{1}}{\partial x_{1}}", 0, lambda stack, **kwargs: kwargs.get("dvdy", 0.0)),
+        # (r"\delta_{x_{0}} \frac{\partial \overline{u}_{1}}{\partial x_{0}}", 0, lambda stack, **kwargs: kwargs.get("dvdx", 0.0)),
         (r"\delta | \nabla \overline{\omega} |", 0, lambda stack, **kwargs: kwargs.get("gw_mag", 0.0)),
 
 
@@ -411,10 +411,10 @@ class Evaluator(nn.Module):
         dqdy = self.dy_scale * to_physical(self.closed_solver.derivative.dy * state.qh)[:,None,...]
         return {
             'q': q, 'psi': psi, 'u': u, 'v': v,
-            'dudx': self.dx_scale * to_physical(self.closed_solver.derivative.dx * state.uh)[:,None,...],
-            'dudy': self.dy_scale * to_physical(self.closed_solver.derivative.dy * state.uh)[:,None,...],
-            'dvdx': self.dx_scale * to_physical(self.closed_solver.derivative.dx * state.vh)[:,None,...],
-            'dvdy': self.dy_scale * to_physical(self.closed_solver.derivative.dy * state.vh)[:,None,...],
+            # 'dudx': self.dx_scale * to_physical(self.closed_solver.derivative.dx * state.uh)[:,None,...],
+            # 'dudy': self.dy_scale * to_physical(self.closed_solver.derivative.dy * state.uh)[:,None,...],
+            # 'dvdx': self.dx_scale * to_physical(self.closed_solver.derivative.dx * state.vh)[:,None,...],
+            # 'dvdy': self.dy_scale * to_physical(self.closed_solver.derivative.dy * state.vh)[:,None,...],
             'dqdx': dqdx,
             'dqdy': dqdy,
             'gw_mag': torch.sqrt(dqdx.pow(2) + dqdy.pow(2) + 1e-15),
