@@ -1,5 +1,5 @@
 base_PDE: q psi jacobian neg q lap 0.005 * + 
-PDE:
+# PDE:
 init: <unk>
 dt: 0.001
 _out_scale: 0.001

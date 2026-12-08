@@ -240,11 +240,11 @@ class Evaluator(nn.Module):
             raise ValueError('eval_rate must be a positive integer')
 
         self.base_pde = kwargs.get('base_PDE', '0.0')
-        self.target_pde = kwargs.get('PDE', None)
-        if self.target_pde is None:
-            raise ValueError('PDE not found')
+        # self.target_pde = kwargs.get('PDE', None)
+        # if self.target_pde is None:
+        #     raise ValueError('PDE not found')
 
-        self.target_pde = self.base_pde + ' ' + self.target_pde + ' +'
+        self.target_pde = self.base_pde #+ ' ' + self.target_pde + ' +'
         
         # Use the configuration time step
         self.dt = kwargs.get('dt', 1.0) 
