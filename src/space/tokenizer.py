@@ -64,7 +64,7 @@ def operator_bases(kind="v3"):
     type does.
     """
     param = _PARAMS.get(str(kind).lower(), OpParamV3)
-    return [OpRep, param]
+    return [OpRep, OpMux, param]
 
 
 class Vocab:
@@ -105,7 +105,7 @@ class Vocab:
             if built is not None:
                 self._Operator = built
             else:
-                operator_bases = [OpRep, OpParam]
+                operator_bases = [OpRep, OpMux, OpParam]
         if operator_bases is not None:
             self._Operator = Operator(operator_bases)
         # The grid carries the hidden width in its channel slot, so every
@@ -114,6 +114,11 @@ class Vocab:
         # config's ``chan``.
         grid = tuple(kwargs['grid'])  # B [CHW]
         chan = kwargs.get('chan', None)
+        self.mux_type = kwargs.get('_mux_type', 'chan')
+        if self.mux_type == 'act':
+            assert chan is None or chan == len(self.tokens), f"{chan}, {len(self.tokens)}"
+            chan = len(self.tokens)
+
         self.had_channels = len(grid) >= 3
         if not self.had_channels:
             # no channel slot: insert one (a 1D grid is ``(B, W)``)
@@ -145,6 +150,8 @@ class Vocab:
             "shape": self.shape,
             "max_seq_len": self.seq_len,
             "_seq_id": 0,
+            "_mux_type": self.mux_type,
+
         }
 
         for i, s in enumerate(toks):
@@ -188,7 +195,7 @@ class Stack(nn.Module):
         # `chan` is the hidden width: the stack carries that many channels and
         # the ops mix their terms through a matrix instead of a linear
         # combination. 
-        self.chan = kwargs.get('chan', 1)
+        self.chan = tuple(self.vocab.shape)[1]
         self.chan_out = kwargs.get('chan_out', 1)
         self.grid = tuple(self.vocab.shape)
 
@@ -380,6 +387,9 @@ class Stack(nn.Module):
         shift, which is one more term of every op's sum.
         """
         ops = [op.weight_tensor().cpu() for op in self.ops]
+        if self.vocab.mux_type == 'act':
+            ops = [w.movedim(2, 1).reshape(self.chan, self.chan, self.chan, *w.shape[3:]).transpose(1, 2)
+                   for w in ops]
         scales, offsets = [], []
         for op in self.ops:
             aff = getattr(op, "affine", None)

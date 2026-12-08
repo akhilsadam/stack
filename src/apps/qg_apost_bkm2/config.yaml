@@ -22,6 +22,8 @@ sym:
   name: linear
   app: apps.qg_apost_bkm._sym
 
+_mux_type: act
+
 grid: [1, 1, 128, 128]
 readout: ternary
 # readout: spatial

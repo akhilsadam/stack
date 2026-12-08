@@ -24,6 +24,7 @@ class OpArg:
     shape: tuple = (120,)
     max_seq_len: int = 12
     _seq_id: int = 0
+    _mux_type: str = "chan"
 
     def __post_init__(self):
         self.L = self.max_seq_len
@@ -63,22 +64,59 @@ class OpRep(nn.Module):
         working_set = torch.stack(items, dim=-1)
 
         # pad channels up to `chan` so one contraction covers every term
-        chan = self.chan
-        have = working_set.shape[1]
-        if have < chan:
-            reps = [1] * working_set.dim()
-            reps[1] = chan
-            working_set = working_set.repeat(*reps)
+        if self._mux_type == "chan":
+            chan = self.chan
+            have = working_set.shape[1]
+            if have < chan:
+                reps = [1] * working_set.dim()
+                reps[1] = chan
+                working_set = working_set.repeat(*reps)
         return working_set
+
+
+class OpMux:
+    @staticmethod
+    def _align(p, out):
+        if p.dtype != out.dtype:
+            p = p.to(out.dtype)
+        return p
+
+    @staticmethod
+    def _labels(count, taken=()):
+        return einsum_labels(count, taken=taken)
+
+    def _chan_mix(self, p, out):
+        p = self._align(p, out)
+        nsp = len(self.spatial_shape)
+        nlead = out.dim() - 2 - nsp
+        L = self._labels(nlead, taken="tko")
+        S = self._labels(nsp, taken="tko" + L)
+        W = "okt" + (S if p.dim() > 3 else "")
+        return torch.einsum(f"{W},{L}k{S}t->{L}o{S}", p, out)
+
+    def _act_mix(self, p, out):
+        p = self._align(p, out)
+        nsp = len(self.spatial_shape)
+        nlead = out.dim() - 2 - nsp
+        L = self._labels(nlead, taken="tko")
+        S = self._labels(nsp, taken="tko" + L)
+        W = "ok" + (S if p.dim() > 3 else "")
+        out = out.movedim(-1, 1).flatten(1, 2)
+        return torch.einsum(f"{W},{L}k{S}->{L}o{S}", p.reshape(self.chan, -1), out)
+
+    def _mix(self, p, out):
+        return getattr(self, f"_{self._mux_type}_mix")(p, out)
+
+    def _STE_select(self, p, hp, out, hardness):
+        soft_item = self._mix(p, out)
+        hard_item = self._mix(hp, out)
+        next_item = soft_item + hardness * (hard_item - soft_item).detach()
+        return next_item
 
 
 class OpStack(nn.Module):
     def __init__(self, **kwargs):
-        # the hidden width: `shape` is the grid [B, C, H, W]
-        self.chan = self.shape[1] if len(self.shape) >= 3 else 1
         self.affine = MuxAffine(chan=self.chan)
-        # self.affine = MuxAffineLN()
-        # self.ln = LN()
 
         self.noise = nn.Parameter(torch.randn(self.shape))
 
@@ -119,42 +157,6 @@ class OpStack(nn.Module):
             # TODO cleanup later
 
         return torch.cat([memory, working_set[None,...]], dim=0) # depth, BCHW
-
-    @staticmethod
-    def _align(p, out):
-        # einsum does not promote mixed dtypes: the matrix follows the terms
-        if p.dtype != out.dtype:
-            p = p.to(out.dtype)
-        return p
-
-    @staticmethod
-    def _labels(count, taken=()):
-        return einsum_labels(count, taken=taken)
-
-    def _mix(self, p, out):
-        """Contract the mux matrix with the terms.
-
-        ``p``    ``(C_out, C_in, n_terms)`` (``+ *spatial`` for a spatial mux)
-        ``out``  the terms, ``(*lead, C_in, *spatial, n_terms)``
-        result   ``(*lead, C_out, *spatial)``
-
-        Both carry the term axis last, so one einsum covers every case.
-        """
-        p = self._align(p, out)
-        nsp = len(self.spatial_shape)
-        nlead = out.dim() - 2 - nsp
-        L = self._labels(nlead, taken="tko")
-        S = self._labels(nsp, taken="tko" + L)
-        # the matrix carries the spatial axes only when the mux is spatial
-        W = "okt" + (S if p.dim() > 3 else "")
-        return torch.einsum(f"{W},{L}k{S}t->{L}o{S}", p, out)
-
-    def _STE_select(self, p, hp, out, hardness):
-        """The straight-through mix: soft value, sharpened towards hard."""
-        soft_item = self._mix(p, out)
-        hard_item = self._mix(hp, out)
-        next_item = soft_item + hardness * (hard_item - soft_item).detach()
-        return next_item
 
     def forward(self, stack, temp=1.0, gate_temp=1.0, hardness=0.0, **kwargs):
 
