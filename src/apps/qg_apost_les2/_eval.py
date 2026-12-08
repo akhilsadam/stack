@@ -430,10 +430,10 @@ class Evaluator(nn.Module):
             fields = self.get_fields(state)
             
             # Mixed NGM2 + Leith tensor diffusivity (0.5 weight each; negated for pi = -div(dx, dy))
-            oxx = -0.05 * (-fields['dudx'] + fields['gw_mag'])
-            oyx =  0.05 * fields['dudy']
-            oxy =  0.05 * fields['dvdx']
-            oyy = -0.05 * (-fields['dvdy'] + fields['gw_mag'])
+            oxx = -0.2 * (-fields['dudx'] + fields['gw_mag'])
+            oyx =  0.2 * fields['dudy']
+            oxy =  0.2 * fields['dvdx']
+            oyy = -0.2 * (-fields['dvdy'] + fields['gw_mag'])
 
             # Diffusive closure (4x4):
             dx = oxx * fields['dqdx'] + oyx * fields['dqdy']
