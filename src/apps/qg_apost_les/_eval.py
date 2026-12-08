@@ -153,6 +153,30 @@ def rpn_to_latex(rpn: Union[str, Sequence[str]]) -> str:
     return str(stack[0].text)
 
 
+import torch.fft as fft
+
+def down_spectral(q: torch.Tensor, ny_c: int, nx_c: int, dealias_fn=None) -> torch.Tensor:
+    """Truncate 2D field q (..., Ny_f, Nx_f) in Fourier space to (ny_c, nx_c)."""
+    ny_f, nx_f = q.shape[-2], q.shape[-1]
+    assert ny_c <= ny_f and nx_c <= nx_f, "Coarse grid must not exceed fine grid"
+    assert ny_c % 2 == 0, "Expected even ny_c for symmetric k_y truncation"
+
+    qh = fft.rfft2(q, norm="ortho")  # or default norm; scale by (ny_c * nx_c) / (ny_f * nx_f) if unnormalized
+    kx_end = nx_c // 2 + 1
+    ky_pos = ny_c // 2
+    ky_neg_start = ny_f - (ny_c // 2)
+
+    qh_pos = qh[..., :ky_pos, :kx_end]
+    qh_neg = qh[..., ky_neg_start:, :kx_end]
+    qh_c = torch.cat([qh_pos, qh_neg], dim=-2)
+
+    if dealias_fn is not None:
+        qh_c = dealias_fn(qh_c)
+
+    # Preserve physical amplitude across grid resolution change
+    scale = (ny_c * nx_c) / (ny_f * nx_f)
+    return fft.irfft2(qh_c, s=(ny_c, nx_c)) * scale
+
 def build_vocab(**_kwargs) -> Vocab:
     """Vocabulary of QG tokens understood by both the embedder and ``qg``."""
     token_specs = [
@@ -345,8 +369,7 @@ class Evaluator(nn.Module):
 
             # LES
             def down(q):
-                qh = to_spectral(q)[...,:self.base_param.grid.Ny,:self.base_param.grid.Nx//2 + 1]
-                return to_physical(self.base_solver.derivative.dealias(qh))
+                return down_spectral(q, self.base_param.grid.Ny, self.base_param.grid.Nx, dealias_fn=self.base_solver.derivative.dealias)
 
             q_target = target_action.rollout(_q_phys, self.train_steps + self.eval_steps, postprocess=down)
             print(q_target.shape)
