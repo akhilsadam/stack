@@ -19,8 +19,9 @@ from utils.run_manager import RunManager
 # app = "qg_apriori_wide"
 # app = "qg_apriori_deep"
 # app = "qg_apost_bkm"
+app = "qg_apost_reg"
 # app = "qg_apost_les"
-app = "qg_apost_les2"
+# app = "qg_apost_les2"
 
 
 import importlib.util
