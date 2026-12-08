@@ -284,18 +284,18 @@ class Evaluator(nn.Module):
                 "width": 0.05, "_min": 0.0, "_max": 1.0, "sponge": 0.0
             },
             "flow": None,
-            "forcing": None,
-            # "forcing": {
-            #     "function": "unscaled_cosine",
-            #     "A": -0.1,
-            #     "B": 1,
-            #     "C": 0,
-            #     "D": 0.1,
-            #     "E": 1,
-            #     "F": 0,
-            #     "G": 0,
-            #     "H": 0,
-            # }, 
+            # "forcing": None,
+            "forcing": {
+                "function": "unscaled_cosine",
+                "A": -0.01,
+                "B": 1,
+                "C": 0,
+                "D": 0.01,
+                "E": 1,
+                "F": 0,
+                "G": 0,
+                "H": 0,
+            }, 
             "mask": None,    
 
             "fps": 20, "profile": False

@@ -36,7 +36,7 @@ seed: 86
 seq_len: 1
 chan: 5
 chan_out: 4
-lr: 0.0003
+lr: 0.03
 _iter: 2000
 
 ## max seq len 12
