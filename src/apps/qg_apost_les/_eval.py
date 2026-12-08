@@ -174,7 +174,7 @@ def down_spectral(q: torch.Tensor, ny_c: int, nx_c: int, dealias_fn=None) -> tor
         qh_c = dealias_fn(qh_c)
 
     # Preserve physical amplitude across grid resolution change
-    scale = (ny_c * nx_c) / (ny_f * nx_f)
+    scale = 1.0 #(ny_c * nx_c) / (ny_f * nx_f)
     return fft.irfft2(qh_c, s=(ny_c, nx_c)) * scale
 
 def build_vocab(**_kwargs) -> Vocab:
