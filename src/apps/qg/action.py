@@ -24,9 +24,10 @@ class QGAction:
         channels = q.dim() == 4
         state = _state(to_spectral(q[:, 0] if channels else q), dt,
                        solver.derivative, flow=solver.flow)
+        print('\n',state.qh.shape)
         solver.step(state)
         out = state._out()
-        print('\nadv',q.shape,out.shape)
+        print('\nadv', q.shape, out.shape)
         return out[:, None] if channels else out
 
     def step(self, q):
