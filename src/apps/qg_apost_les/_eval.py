@@ -387,7 +387,6 @@ class Evaluator(nn.Module):
         v = to_physical(state.vh)[:,None,...]
         dqdx = self.dx_func(q)
         dqdy = self.dy_func(q)
-        print('Ushape', u.shape, dqdx.shape, self.dx_func(u).shape)
         return {
             'q': q, 'psi': psi, 'u': u, 'v': v,
             'dudx': self.dx_func(u),
@@ -435,6 +434,7 @@ class Evaluator(nn.Module):
             steps = (steps or self.eval_steps)
             if limit:
                 steps = min(steps, 100)
+            print("eval", self._eval_q.shape)
             return self.closed_action.sample(self.closed_action.rollout(self._eval_q, steps))
 
     def loss(self, closure, **kwargs):
