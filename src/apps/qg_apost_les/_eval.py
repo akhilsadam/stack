@@ -208,7 +208,7 @@ def build_vocab(**_kwargs) -> Vocab:
         # ("cube", 1, lambda stack, **kwargs: norm(stack[-1], lambda y: y ** 3)),
         # ("+", 2, lambda stack, **kwargs: stack[-1] + stack[-2]),
         # ("-", 2, lambda stack, **kwargs: stack[-1] - stack[-2]),
-        ("*", 2, lambda stack, **kwargs: stack[-1] * stack[-2]),
+        # ("*", 2, lambda stack, **kwargs: stack[-1] * stack[-2]),
         # ("jacobian", 2, lambda stack, **kwargs: kwargs.get("jac_func", lambda a, b: a * b)(stack[-1], stack[-2])),
         # ("neg", 1, lambda stack, **kwargs: -stack[-1]),
     ]
@@ -434,6 +434,7 @@ class Evaluator(nn.Module):
             )
             # [:,0,:,:] #* self.dt # BHW, (v-pred ~= NN x-pred * dt) rather than (v-pred cond. on dt) # or instead just rescale learning rate...
             # pi_h = self.closed_solver.derivative.dealias(to_spectral(pi))
+            outs = to_physical(self.closed_solver.derivative.dealias(to_spectral(outs)))
 
             # Diffusive closure (4x4):
             dx = outs[:,0,...] * fields['dqdx'][:,0] + outs[:,1,...] * fields['dqdy'][:,0]
