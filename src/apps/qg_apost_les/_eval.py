@@ -317,7 +317,7 @@ class Evaluator(nn.Module):
         self.dy_scale = self.base_param.grid.Ly / self.base_param.grid.Ny
         self.d2_scale = self.dx_scale**2 + self.dy_scale**2
 
-        print(d2_scale)
+        print(self.d2_scale)
 
         # self.dx_func = lambda z: to_physical(self.closed_solver.derivative.dx * (to_spectral(z)))
         # self.dy_func = lambda z: to_physical(self.closed_solver.derivative.dy * (to_spectral(z)))
